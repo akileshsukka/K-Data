@@ -46,8 +46,12 @@ public sealed class MonitoringTests : IClassFixture<TestApp>
         foreach (var id in new[] { a, b })
             (await admin.PostAsJsonAsync($"/api/assets/{id}/preserved", new { preservedOn = today.AddDays(-20) })).EnsureSuccessStatusCode();
         (await admin.PostAsJsonAsync($"/api/assets/{a}/readings", new { measuredAtUtc = DateTime.UtcNow.AddDays(-10), values = new[] { new { measurementTypeId = pressure, value = 0.8m } } })).EnsureSuccessStatusCode();
-        // An N2 blanket reading does not count for POST monitoring.
-        (await admin.PostAsJsonAsync($"/api/assets/{a}/readings", new { measuredAtUtc = DateTime.UtcNow.AddDays(-1), values = new[] { new { measurementTypeId = n2, value = 0.8m } } })).EnsureSuccessStatusCode();
+        // A pressure from before it was preserved does not count.
+        (await admin.PostAsJsonAsync($"/api/assets/{b}/readings", new { measuredAtUtc = DateTime.UtcNow.AddDays(-25), values = new[] { new { measurementTypeId = n2, value = 0.8m } } })).EnsureSuccessStatusCode();
+        // Measured on the preservation day before the asset was marked: saved as G4 - N2 Blanket, and it counts as its pressure.
+        var (_, d) = await CreateAsync("31-MON-6");
+        (await admin.PostAsJsonAsync($"/api/assets/{d}/readings", new { measuredAtUtc = DateTime.UtcNow.AddDays(-3), values = new[] { new { measurementTypeId = n2, value = 0.6m } } })).EnsureSuccessStatusCode();
+        (await admin.PostAsJsonAsync($"/api/assets/{d}/preserved", new { preservedOn = today.AddDays(-3) })).EnsureSuccessStatusCode();
 
         var view = await admin.GetFromJsonAsync<JsonElement>($"/api/monitoring?unitId={unitId}");
         Assert.Equal("Overdue", Row(view, a).GetProperty("status").GetString());
@@ -55,6 +59,9 @@ public sealed class MonitoringTests : IClassFixture<TestApp>
         Assert.Equal("Post", Row(view, a).GetProperty("phase").GetString());
         Assert.Equal("No reading since preserved", Row(view, b).GetProperty("status").GetString());
         Assert.Equal("During preservation", Row(view, c).GetProperty("status").GetString());
+        Assert.Equal("OK", Row(view, d).GetProperty("status").GetString());
+        Assert.Equal(3, Row(view, d).GetProperty("daysSincePressure").GetInt32());
+        Assert.Equal(0.6m, Row(view, d).GetProperty("pressureBarg").GetDecimal());
 
         // A round with one pressure column: Pressure (barg) for the preserved assets, G4 - N2 Blanket for the one still DURING.
         // With a minimum of 1 barg only the POST 0.5 reading is low; a DURING asset is never flagged.
@@ -153,10 +160,11 @@ public sealed class MonitoringTests : IClassFixture<TestApp>
     }
 
     [Fact]
-    public async Task The_monitoring_report_shows_daily_readings_until_preservation_and_week_1_then_weekly_readings_after()
+    public async Task The_monitoring_report_shows_the_preserved_assets_with_readings_by_week_from_their_first_reading()
     {
         var (unitId, building) = await CreateAsync("31-RPT-1");
         var (_, preserved) = await CreateAsync("31-RPT-2");
+        var (_, empty) = await CreateAsync("31-RPT-3");
         var ei = await app.WithDbAsync(db => db.Disciplines.Where(d => d.Name == "Electrical").Select(d => d.Id).FirstAsync());
         var eiResponse = await admin.PostAsJsonAsync("/api/assets", new { type = "ElectricalInstrument", unitId, disciplineId = ei, tag = "31-RPT-EI" });
         Assert.Equal(HttpStatusCode.Created, eiResponse.StatusCode);
@@ -165,76 +173,81 @@ public sealed class MonitoringTests : IClassFixture<TestApp>
         var n2 = await N2Async();
         var pressure = await TypeAsync("PressureBarg");
         var dewPoint = await TypeAsync("G2DewPointC");
+        var o2 = await TypeAsync("G3O2Pct");
         var today = DateTime.UtcNow.AddHours(4).Date;   // Dubai
         DateTime Noon(DateTime day) => day.AddHours(8);  // 12:00 Dubai in UTC
         async Task Add(Guid id, int type, DateTime at, decimal value) =>
             Assert.True((await admin.PostAsJsonAsync($"/api/assets/{id}/readings", new { measuredAtUtc = at, values = new[] { new { measurementTypeId = type, value } } })).IsSuccessStatusCode);
 
-        // Still being preserved: N2 and dew point, two N2 readings on the same day.
+        // Still being preserved: only in Readings.
         await Add(building, n2, Noon(today.AddDays(-5)), 0.2m);
         await Add(building, n2, Noon(today.AddDays(-3)), 0.4m);
-        await Add(building, n2, Noon(today.AddDays(-3)).AddHours(2), 1m);    // same day: the last one is shown, target reached
+        await Add(building, n2, Noon(today.AddDays(-3)).AddHours(2), 1m);
         await Add(building, dewPoint, Noon(today.AddDays(-4)), -40m);
         await Add(eiId, n2, Noon(today.AddDays(-2)), 0.5m);                    // E&I: not in this report
 
-        // Preserved 40 days ago: first reading 30 days ago, 6 readings in its first 7 days, then 2 more.
+        // Preserved 40 days ago, first reading 38 days ago (week 1). Pressure as G4 - N2 Blanket and as Pressure (barg): one row.
         await Add(preserved, n2, Noon(today.AddDays(-45)), 0.3m);               // before it was preserved
-        (await admin.PostAsJsonAsync($"/api/assets/{preserved}/preserved", new { preservedOn = DateOnly.FromDateTime(today.AddDays(-40)) })).EnsureSuccessStatusCode();
-        decimal[] firstWeek = [1m, 1.5m, 2m, 2.25m, 3m, 3.5m];
-        for (var n = 0; n < firstWeek.Length; n++) await Add(preserved, pressure, Noon(today.AddDays(-30 + n)), firstWeek[n]);
-        await Add(preserved, pressure, Noon(today.AddDays(-15)), 0.8m);
-        await Add(preserved, pressure, Noon(today.AddDays(-10)), 7m);
-        await Add(preserved, dewPoint, Noon(today.AddDays(-10)), -35m);
+        foreach (var id in new[] { preserved, empty })
+            (await admin.PostAsJsonAsync($"/api/assets/{id}/preserved", new { preservedOn = DateOnly.FromDateTime(today.AddDays(-40)) })).EnsureSuccessStatusCode();
+        await Add(preserved, n2, Noon(today.AddDays(-38)), 0.6m);               // week 1
+        await Add(preserved, dewPoint, Noon(today.AddDays(-38)), -40m);
+        await Add(preserved, o2, Noon(today.AddDays(-38)), 0.3m);
+        await Add(preserved, pressure, Noon(today.AddDays(-31)), 0.5m);         // week 2; no reading in week 3
+        await Add(preserved, pressure, Noon(today.AddDays(-17)), 1.5m);         // week 4
+        await Add(preserved, pressure, Noon(today.AddDays(-10)), 0.45m);        // week 5, twice: the last one is shown
+        await Add(preserved, pressure, Noon(today.AddDays(-9)), 1m);
+        await Add(preserved, dewPoint, Noon(today.AddDays(-10)), -39m);         // month 2, monthly
+        await Add(preserved, pressure, Noon(today.AddDays(-3)), 0.4m);          // week 6
 
         var response = await admin.GetAsync($"/api/units/{unitId}/monitoring/report");
         Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
         using var wb = new XLWorkbook(new MemoryStream(await response.Content.ReadAsByteArrayAsync()));
-        Assert.Equal(["Until preservation", "Post-preservation", "Readings"], wb.Worksheets.Select(w => w.Name));
+        Assert.Equal(["Post-preservation", "Readings"], wb.Worksheets.Select(w => w.Name));
 
         static IXLRow Row(IXLWorksheet ws, string tag, string measurement) =>
-            ws.RowsUsed().Single(r => r.Cell(1).GetString() == tag && r.Cell(5).GetString().Contains(measurement, StringComparison.Ordinal));
+            ws.RowsUsed().Single(r => r.Cell(1).GetString() == tag && r.Cell(5).GetString() == measurement);
         static int Column(IXLWorksheet ws, string header) =>
             ws.Row(4).CellsUsed().Single(c => c.GetString() == header).Address.ColumnNumber;
-        static string DayHeader(DateTime day) => day.ToString("ddd\ndd-MMM-yy", System.Globalization.CultureInfo.InvariantCulture);
 
-        // Until preservation: no Workpack / Target / Reached columns, one column per day up to today.
-        var until = wb.Worksheet("Until preservation");
-        var headers = until.Row(4).CellsUsed().Select(c => c.GetString()).ToList();
-        Assert.Equal(["Tag", "Equipment ID", "Description", "Type", "Measurement", "Preserved on"], headers.Take(6));
-        Assert.Equal(DayHeader(today), headers[^1]);
-        Assert.DoesNotContain(until.RowsUsed(), r => r.Cell(1).GetString() == "31-RPT-EI");
-        var bN2 = Row(until, "31-RPT-1", "N2");
-        Assert.Equal(0.2, bN2.Cell(Column(until, DayHeader(today.AddDays(-5)))).GetDouble());
-        Assert.Empty(bN2.Cell(Column(until, DayHeader(today.AddDays(-4)))).GetString());
-        var sameDay = bN2.Cell(Column(until, DayHeader(today.AddDays(-3))));
-        Assert.Equal(1, sameDay.GetDouble());
-        Assert.Equal("0", sameDay.Style.NumberFormat.Format);                  // 1, not "1."
-        Assert.True(sameDay.HasComment);
-        Assert.Equal(-40, Row(until, "31-RPT-1", "Dew Point").Cell(Column(until, DayHeader(today.AddDays(-4)))).GetDouble());
-        Assert.Equal(0.3, Row(until, "31-RPT-2", "N2").Cell(Column(until, DayHeader(today.AddDays(-45)))).GetDouble());
-
-        // Post-preservation: Week 1 #1..#5 from the first reading after preservation, then one reading per week.
         var post = wb.Worksheet("Post-preservation");
-        Assert.DoesNotContain(post.RowsUsed(), r => r.Cell(1).GetString() == "31-RPT-1");
-        var p = Row(post, "31-RPT-2", "Pressure");
-        Assert.Equal(1, p.Cell(Column(post, "Week 1\n#1")).GetDouble());
-        Assert.Equal(2.25, p.Cell(Column(post, "Week 1\n#4")).GetDouble());
-        Assert.Equal("0.###", p.Cell(Column(post, "Week 1\n#4")).Style.NumberFormat.Format);
-        var fifth = p.Cell(Column(post, "Week 1\n#5"));
-        Assert.Equal(3, fifth.GetDouble());
-        Assert.Contains("3.5", fifth.GetComment().Text);                        // the 6th reading of week 1 is in the note
-        Assert.Equal(0.8, p.Cell(Column(post, "Week 2")).GetDouble());
-        Assert.Equal(7, p.Cell(Column(post, "Week 3")).GetDouble());
-        var dew = Row(post, "31-RPT-2", "Dew Point");                           // after the first 7 days of the asset: week 2
-        Assert.Empty(dew.Cell(Column(post, "Week 1\n#1")).GetString());
-        Assert.Equal(-35, dew.Cell(Column(post, "Week 2")).GetDouble());
-        Assert.Equal("Overdue", p.Cell(8).GetString());
+        Assert.Equal(["Tag", "Equipment ID", "Description", "Type", "Measurement", "Preserved on", "Week 1 starts", "Week 1"], post.Row(4).CellsUsed().Select(c => c.GetString()).Take(8));
+        Assert.Empty(post.Cell(2, 1).GetString());
+        Assert.Equal("Month 1", post.Cell(3, Column(post, "Week 1")).GetString());
+        Assert.Equal("Month 2", post.Cell(3, Column(post, "Week 5")).GetString());
+        // Only preserved assets with readings since they were preserved.
+        Assert.DoesNotContain(post.RowsUsed(), r => r.Cell(1).GetString() is "31-RPT-1" or "31-RPT-3" or "31-RPT-EI");
+        Assert.Equal(["G2 - Dew Point (C)", "G3 - O2 (%)", "G4 - Pressure (barg)"],
+            post.RowsUsed().Where(r => r.Cell(1).GetString() == "31-RPT-2").Select(r => r.Cell(5).GetString()));
 
-        // Readings: every reading of every type, without E&I.
+        var p = Row(post, "31-RPT-2", "G4 - Pressure (barg)");
+        Assert.Equal(today.AddDays(-38), p.Cell(7).GetDateTime());
+        Assert.Equal(0.6, p.Cell(Column(post, "Week 1")).GetDouble());
+        Assert.Equal(0.5, p.Cell(Column(post, "Week 2")).GetDouble());
+        Assert.True(p.Cell(Column(post, "Week 2")).HasComment);                 // its date
+        Assert.Empty(p.Cell(Column(post, "Week 3")).GetString());               // not taken: an empty space
+        Assert.Equal(1.5, p.Cell(Column(post, "Week 4")).GetDouble());
+        var twice = p.Cell(Column(post, "Week 5"));
+        Assert.Equal(1, twice.GetDouble());
+        Assert.Equal("0", twice.Style.NumberFormat.Format);                     // 1, not "1."
+        Assert.True(twice.Style.Font.Bold);
+        Assert.Contains("0.45", twice.GetComment().Text);
+        Assert.Equal(0.4, p.Cell(Column(post, "Week 6")).GetDouble());
+
+        var dew = Row(post, "31-RPT-2", "G2 - Dew Point (C)");
+        Assert.Equal(-40, dew.Cell(Column(post, "Week 1")).GetDouble());
+        Assert.Equal(-39, dew.Cell(Column(post, "Week 5")).GetDouble());
+        Assert.Equal(XLColor.FromHtml("#EEEEEE"), dew.Cell(Column(post, "Week 6")).Style.Fill.BackgroundColor);   // monthly: not due
+        var oxygen = Row(post, "31-RPT-2", "G3 - O2 (%)");
+        Assert.NotEqual(XLColor.FromHtml("#EEEEEE"), oxygen.Cell(Column(post, "Week 5")).Style.Fill.BackgroundColor); // due, not taken
+        Assert.NotEqual(XLColor.FromHtml("#EEEEEE"), p.Cell(Column(post, "Week 3")).Style.Fill.BackgroundColor);      // pressure is weekly
+
+        // Readings: every reading of every type, without E&I or internal columns.
         var readings = wb.Worksheet("Readings");
+        Assert.Equal(["Tag", "Description", "Type", "Phase", "Measurement", "Value", "Unit", "Measured at"], readings.Row(4).CellsUsed().Select(c => c.GetString()));
         Assert.Equal(4, readings.RowsUsed().Count(r => r.Cell(1).GetString() == "31-RPT-1"));
         Assert.Equal(10, readings.RowsUsed().Count(r => r.Cell(1).GetString() == "31-RPT-2"));
-        Assert.DoesNotContain(readings.RowsUsed(), r => r.Cell(1).GetString() == "31-RPT-EI");
+        Assert.DoesNotContain(readings.RowsUsed(), r => r.Cell(1).GetString() is "31-RPT-EI" or "31-RPT-3");
     }
 
     private async Task<JsonElement> PostFileAsync(string url, byte[] bytes)

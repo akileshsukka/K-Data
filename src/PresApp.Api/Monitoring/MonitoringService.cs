@@ -39,8 +39,9 @@ public sealed record RoundResult(int Assets, int Readings, List<RoundProposal> P
 /// <item><b>DURING</b> (the asset is not marked as preserved yet): the measured pressure is kept as G4 - N2 Blanket, to see when the
 /// blanket reaches its value and the system can be closed. No due dates and no alerts.</item>
 /// <item><b>POST</b> (on or after the date it was marked as preserved): the measured pressure is kept as Pressure (barg).
-/// The asset is due when its last Pressure reading since it was preserved is older than the interval (setting, 7 days by default),
-/// and low when its latest Pressure is below the minimum (setting, off until an engineer sets it).</item>
+/// The asset is due when its last pressure reading since it was preserved is older than the interval (setting, 7 days by default),
+/// and low when it is below the minimum (setting, off until an engineer sets it). Both types count as the pressure here: a reading
+/// of the preservation day entered before the asset was marked keeps G4 - N2 Blanket, and it is the same measurement.</item>
 /// </list>
 /// </summary>
 public sealed class MonitoringService(PresAppDbContext db, AssetEditor editor, TimeProvider clock)
@@ -107,7 +108,13 @@ public sealed class MonitoringService(PresAppDbContext db, AssetEditor editor, T
             a.Id, a.Code, a.Tag, a.Description, a.Type, Discipline = a.Discipline.Name, P = a.Preservation,
             Groups = a.GroupMemberships.Where(m => m.Group.IsActive).Select(m => m.Group.Code).ToList(),
             N2At = db.Readings.Where(r => r.AssetId == a.Id && r.MeasurementTypeId == n2Id).Max(r => (DateTime?)r.MeasuredAtUtc),
-            PressureAt = db.Readings.Where(r => r.AssetId == a.Id && r.MeasurementTypeId == pressureId).Max(r => (DateTime?)r.MeasuredAtUtc)
+            PressureAt = db.Readings.Where(r => r.AssetId == a.Id && r.MeasurementTypeId == pressureId).Max(r => (DateTime?)r.MeasuredAtUtc),
+            // The last pressure saved either way: a reading of the preservation day is often entered as G4 - N2 Blanket before the asset
+            // is marked as preserved, and keeps that type.
+            LastAt = db.Readings.Where(r => r.AssetId == a.Id && (r.MeasurementTypeId == n2Id || r.MeasurementTypeId == pressureId))
+                .Max(r => (DateTime?)r.MeasuredAtUtc),
+            LastValue = db.Readings.Where(r => r.AssetId == a.Id && (r.MeasurementTypeId == n2Id || r.MeasurementTypeId == pressureId))
+                .OrderByDescending(r => r.MeasuredAtUtc).ThenByDescending(r => r.Id).Select(r => (decimal?)r.Value).FirstOrDefault()
         }).ToListAsync(ct);
 
         var today = SiteClock.Today(clock);
@@ -115,10 +122,11 @@ public sealed class MonitoringService(PresAppDbContext db, AssetEditor editor, T
         {
             var p = r.P;
             var post = p?.PreservedAtUtc is not null;
-            // Only a Pressure reading taken since the asset was preserved counts for POST monitoring.
-            var monitoredAt = post && r.PressureAt >= p!.PreservedAtUtc ? r.PressureAt : null;
+            // POST monitoring counts the pressure readings taken since the asset was preserved, saved as Pressure (barg) or G4 - N2 Blanket.
+            var monitoredAt = post && r.LastAt >= p!.PreservedAtUtc ? r.LastAt : null;
+            var pressure = monitoredAt is null ? (post ? null : p?.PressureBarg) : r.LastValue;
             int? days = monitoredAt is { } at ? today.DayNumber - SiteClock.DateOf(at).DayNumber : null;
-            var low = monitoredAt is not null && settings.MinPressureBarg is { } min && p!.PressureBarg is { } v && v < min;
+            var low = monitoredAt is not null && settings.MinPressureBarg is { } min && pressure is { } v && v < min;
             var status = p?.CurrentGate == CurrentGate.RemovedFromSite ? Removed
                 : !post ? During
                 : monitoredAt is null ? NoReading
@@ -126,7 +134,7 @@ public sealed class MonitoringService(PresAppDbContext db, AssetEditor editor, T
                 : Ok;
             return new MonitoringRow(r.Id, r.Code, r.Tag, r.Description, r.Type.ToString(), r.Discipline,
                 FieldValues.CurrentGateText(p?.CurrentGate ?? CurrentGate.New), post ? "Post" : "During", p?.PreservedAtUtc,
-                p?.G4N2BlanketBarg, r.N2At, p?.PressureBarg, r.PressureAt, days, p?.G3O2Pct, p?.G2DewPointC, p?.LastReadingAtUtc,
+                p?.G4N2BlanketBarg, r.N2At, pressure, post ? monitoredAt : r.PressureAt, days, p?.G3O2Pct, p?.G2DewPointC, p?.LastReadingAtUtc,
                 status, low, r.Groups);
         })
         .OrderBy(r => StatusRank(r.Status)).ThenByDescending(r => r.LowPressure).ThenBy(r => r.Tag ?? r.Code, NaturalComparer.Instance)

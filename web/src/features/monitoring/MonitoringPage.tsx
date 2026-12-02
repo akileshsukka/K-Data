@@ -26,7 +26,8 @@ const ago = (days: number | null) => (days == null ? "" : days === 0 ? "today" :
 /**
  * Preservation monitoring of a unit.
  * DURING (not marked as preserved): the measured pressure is kept as G4 - N2 Blanket, without due dates or alerts.
- * POST (marked): it is kept as Pressure (barg); the asset is due when its last Pressure reading is older than the interval,
+ * POST (marked): it is kept as Pressure (barg); the asset is due when its last pressure reading since it was preserved (Pressure or
+ * G4 - N2 Blanket, e.g. one of the preservation day entered before marking it) is older than the interval,
  * and low below the minimum. A round records many readings at once; the Excel template loads them in bulk.
  */
 export function MonitoringPage() {
@@ -148,8 +149,8 @@ export function MonitoringPage() {
 }
 
 /**
- * The monitoring report to read and share (E&I assets are not included): until preservation (every reading by day),
- * post-preservation (week 1 with up to 5 readings, then one reading per week) and every reading.
+ * The monitoring report to read and share (E&I assets are not included): post-preservation (one column per week from the
+ * first reading after preservation; pressure weekly, the rest monthly from month 2) and every reading.
  * Optional date range; the workpack or group chosen on the page applies.
  */
 function ReportButton({ unitId, group }: { unitId: number; group?: Group }) {
@@ -180,9 +181,10 @@ function ReportButton({ unitId, group }: { unitId: number; group?: Group }) {
       <Button variant="secondary" onClick={() => setOpen(true)}>Monitoring report</Button>
       <Dialog open={open} title="Monitoring report" onClose={() => setOpen(false)}>
         <p className="text-[15px]">
-          Three sheets, one row per asset and measurement (N2, dew point, O2, pressure...): <strong>Until preservation</strong> (one
-          column per day), <strong>Post-preservation</strong> (week 1 with up to 5 readings from the first one after preservation, then
-          one reading per week, with the status of each asset) and <strong>Readings</strong> (every reading). E&amp;I assets are not included.
+          Two sheets. <strong>Post-preservation</strong>: the preserved assets with readings, one row per asset and measurement
+          (pressure, dew point, O2...) and one column per week from the first reading after preservation. Month 1 is weekly for
+          everything; from month 2 the pressure stays weekly and the rest are monthly. <strong>Readings</strong>: every reading.
+          E&amp;I assets are not included.
         </p>
         {group && <p className="mt-2 text-sm text-muted">Only {group.code} — {group.name}, as filtered on the page.</p>}
         <div className="mt-4 flex flex-wrap gap-3">
@@ -495,9 +497,8 @@ function SettingsCard({ settings }: { settings: MonitoringSettings }) {
   const client = useQueryClient();
   const [days, setDays] = useState(String(settings.intervalDays));
   const [min, setMin] = useState(settings.minPressureBarg?.toString() ?? "");
-  const [target, setTarget] = useState(settings.targetN2Barg?.toString() ?? "0.5");
   const save = useMutation({
-    mutationFn: () => api<MonitoringSettings>("/api/settings/monitoring", { method: "PUT", body: { intervalDays: Number(days), minPressureBarg: min.trim() === "" ? null : Number(min.replace(",", ".")), targetN2Barg: target.trim() === "" ? null : Number(target.replace(",", ".")) } }),
+    mutationFn: () => api<MonitoringSettings>("/api/settings/monitoring", { method: "PUT", body: { intervalDays: Number(days), minPressureBarg: min.trim() === "" ? null : Number(min.replace(",", ".")), targetN2Barg: settings.targetN2Barg } }),
     onSuccess: () => { client.invalidateQueries({ queryKey: ["monitoring"] }); toast("Monitoring settings saved"); },
     onError: (e) => toast(e.message, "error"),
   });
@@ -513,14 +514,10 @@ function SettingsCard({ settings }: { settings: MonitoringSettings }) {
           <span className="block text-sm font-semibold text-ink">Low pressure below (barg)</span>
           <TextInput inputMode="decimal" value={min} placeholder="Off" onChange={(e) => setMin(e.target.value)} className="mt-1 w-32" />
         </label>
-        <label>
-          <span className="block text-sm font-semibold text-ink">N2 blanket target (barg)</span>
-          <TextInput inputMode="decimal" value={target} placeholder="0.5" onChange={(e) => setTarget(e.target.value)} className="mt-1 w-32" />
-        </label>
         <Button type="submit" busy={save.isPending}>Save</Button>
       </form>
       <p className="mt-2 text-sm text-muted">
-        Both apply only to assets marked as preserved, with their Pressure (barg) readings. Assets still being preserved (G4 N2 blanket) are never due or low; the report shows when they reach the N2 blanket target.
+        Both apply only to assets marked as preserved, with the pressure readings taken since then (saved as Pressure or as G4 N2 blanket). Assets still being preserved (G4 N2 blanket) are never due or low.
         Leave the minimum empty until engineering confirms the value; nothing is flagged as low meanwhile.
       </p>
     </details>
