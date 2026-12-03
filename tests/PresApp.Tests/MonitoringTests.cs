@@ -19,11 +19,11 @@ public sealed class MonitoringTests : IClassFixture<TestApp>
         admin = app.ClientFor(TestApp.AdminEmail);
     }
 
-    private async Task<(int UnitId, Guid Id)> CreateAsync(string tag, string unit = "Unit 31")
+    private async Task<(int UnitId, Guid Id)> CreateAsync(string tag, string unit = "Unit 31", string type = "Equipment", string discipline = "Static")
     {
         var unitId = await app.WithDbAsync(db => db.Units.Where(u => u.Name == unit).Select(u => u.Id).FirstAsync());
-        var disciplineId = await app.WithDbAsync(db => db.Disciplines.Where(d => d.Name == "Static").Select(d => d.Id).FirstAsync());
-        var r = await admin.PostAsJsonAsync("/api/assets", new { type = "Equipment", unitId, disciplineId, tag });
+        var disciplineId = await app.WithDbAsync(db => db.Disciplines.Where(d => d.Name == discipline).Select(d => d.Id).FirstAsync());
+        var r = await admin.PostAsJsonAsync("/api/assets", new { type, unitId, disciplineId, tag });
         Assert.Equal(HttpStatusCode.Created, r.StatusCode);
         return (unitId, Guid.Parse((await r.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!));
     }
@@ -262,6 +262,30 @@ public sealed class MonitoringTests : IClassFixture<TestApp>
     private static List<(string? Tag, string? Field, string? Outcome)> Changes(JsonElement detail) =>
         detail.GetProperty("changes").EnumerateArray()
             .Select(x => (x.GetProperty("assetTag").GetString(), x.GetProperty("field").GetString(), x.GetProperty("outcome").GetString())).ToList();
+
+    [Fact]
+    public async Task EI_assets_are_not_monitored_even_when_preserved()
+    {
+        var (unitId, motor) = await CreateAsync("31-EM-MON-1", type: "ElectricalInstrument", discipline: "Electrical");
+        var (_, vessel) = await CreateAsync("31-MON-7");
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        foreach (var id in new[] { motor, vessel })
+            (await admin.PostAsJsonAsync($"/api/assets/{id}/preserved", new { preservedOn = today.AddDays(-5) })).EnsureSuccessStatusCode();
+
+        var view = await admin.GetFromJsonAsync<JsonElement>($"/api/monitoring?unitId={unitId}");
+        var ids = view.GetProperty("rows").EnumerateArray().Select(r => r.GetProperty("id").GetGuid()).ToList();
+        Assert.DoesNotContain(motor, ids);
+        Assert.Equal("No reading since preserved", Row(view, vessel).GetProperty("status").GetString());
+
+        var round = await admin.PostAsJsonAsync("/api/monitoring/rounds", new
+        {
+            measuredAtUtc = DateTime.UtcNow.AddMinutes(-5),
+            rows = new[] { new { assetId = vessel, pressure = 1.0m }, new { assetId = motor, pressure = 1.0m } }
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, round.StatusCode);
+        Assert.Contains("31-EM-MON-1", await round.Content.ReadAsStringAsync());
+        Assert.False(await app.WithDbAsync(db => db.Readings.AnyAsync(r => r.AssetId == vessel)));
+    }
 
     [Fact]
     public async Task A_round_with_one_bad_value_saves_nothing()
