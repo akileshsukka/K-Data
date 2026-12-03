@@ -90,7 +90,7 @@ public sealed class MonitoringService(PresAppDbContext db, AssetEditor editor, T
         s.Value = value;
     }
 
-    /// <summary>All active assets of the unit (or of one group), with their monitoring status.</summary>
+    /// <summary>All active assets of the unit (or of one group), with their monitoring status. E&amp;I assets are left out: they get no periodic pressure readings.</summary>
     public async Task<MonitoringView> ViewAsync(int? unitId, int? groupId, CancellationToken ct)
     {
         if (unitId is null && groupId is null) throw ApiProblem.Invalid("Choose a unit or a group.");
@@ -99,7 +99,7 @@ public sealed class MonitoringService(PresAppDbContext db, AssetEditor editor, T
         var n2Id = ids.GetValueOrDefault(N2Key, -1);
         var pressureId = ids.GetValueOrDefault(PressureKey, -1);
 
-        var assets = db.Assets.AsNoTracking().Where(a => a.IsActive);
+        var assets = db.Assets.AsNoTracking().Where(a => a.IsActive && a.Type != AssetType.ElectricalInstrument);
         if (unitId is { } u) assets = assets.Where(a => a.UnitId == u);
         if (groupId is { } g) assets = assets.Where(a => a.GroupMemberships.Any(m => m.GroupId == g));
 
@@ -163,6 +163,9 @@ public sealed class MonitoringService(PresAppDbContext db, AssetEditor editor, T
         var measuredAt = DateTime.SpecifyKind(request.MeasuredAtUtc, DateTimeKind.Utc);
         var typeIds = await db.MeasurementTypes.Where(t => t.Key == N2Key || t.Key == PressureKey).ToDictionaryAsync(t => t.Key, t => t.Id, ct);
         var assetIds = rows.Select(r => r.AssetId).ToList();
+        var ei = await db.Assets.Where(a => assetIds.Contains(a.Id) && a.Type == AssetType.ElectricalInstrument)
+            .Select(a => a.Tag ?? a.Code).FirstOrDefaultAsync(ct);
+        if (ei is not null) throw ApiProblem.Invalid($"{ei} is an E&I asset: E&I assets are not monitored. Nothing in this round was saved.");
         var preservedAt = await db.Preservations.Where(p => assetIds.Contains(p.AssetId))
             .ToDictionaryAsync(p => p.AssetId, p => p.PreservedAtUtc, ct);
 
