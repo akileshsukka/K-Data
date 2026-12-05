@@ -122,6 +122,8 @@ export interface Discipline {
   name: string;
   assetType: AssetType;
   prefix: string | null;
+  /** Its equipment has the Shaft Rotation ITR (Form SR1). */
+  hasShaftRotation: boolean;
 }
 
 export interface Measurement {
@@ -880,11 +882,11 @@ export interface PipingTemplateInfo {
   notes: string[];
 }
 
-/** Printable section acceptance gate form: G1–G8 (equipment and lines) or E1–E8 (electrical motors). */
-export type GateFormKind = "Mechanical" | "Electrical";
+/** Printable form: gate G1–G8 (equipment and lines), gate E1–E8 (electrical motors) or the Shaft Rotation ITR (Form SR1). */
+export type GateFormKind = "Mechanical" | "Electrical" | "ShaftRotation";
 
-/** Field markers a gate form template can hold (server: GateFormDocument). */
-export type GateFormField = "UNIT" | "SOURCE" | "RECORD_NO" | "DATE" | "SECTION" | "WORKPACK" | "DESCRIPTION" | "DOCUMENTS_NO";
+/** Field markers a form template can hold (server: GateFormDocument). */
+export type GateFormField = "UNIT" | "SOURCE" | "RECORD_NO" | "DATE" | "SECTION" | "WORKPACK" | "DESCRIPTION" | "DOCUMENTS_NO" | "TAG" | "PROJECT_NO" | "LOCATION";
 
 export interface GateFormRow {
   assetId: string;
@@ -900,6 +902,8 @@ export interface GateFormRow {
   workPackDefault: string | null;
   /** Record No. the asset gets when printed with the field empty; null = typed by hand only. */
   recordNoNext: string | null;
+  /** Shaft rotation ITR: rotations printed so far (0 = none); null on the gate forms. */
+  lastRun: number | null;
 }
 
 export interface GateFormPrepared {
@@ -913,6 +917,10 @@ export interface GateFormPrepared {
   canSave: boolean;
   rows: GateFormRow[];
   skipped: { code: string; tag: string | null; reason: string }[];
+  /** Project number of the plant (shaft rotation ITR only). */
+  projectNo: string | null;
+  /** "Habshan 5 / Unit 541" (shaft rotation ITR only). */
+  location: string | null;
 }
 
 /** Record No. (ITR) code of a discipline: ITR-{unit}-{code}-{number}. */
@@ -921,6 +929,8 @@ export interface RecordNoCode {
   discipline: string;
   register: string;
   code: string | null;
+  /** Its equipment has the Shaft Rotation ITR. */
+  hasShaftRotation: boolean;
 }
 
 export interface RecordNoCounter {
@@ -933,6 +943,16 @@ export interface RecordNoCounter {
 export interface RecordNoSettings {
   codes: RecordNoCode[];
   counters: RecordNoCounter[];
+  /** Code of the Shaft Rotation ITR (of the form, not of a discipline); null = typed by hand. */
+  shaftRotationCode: string | null;
+}
+
+/** Values of a plant printed on its forms. */
+export interface GateFormPlantSetting {
+  plantId: number;
+  plantName: string;
+  /** Project number of the Shaft Rotation ITR, e.g. PE-113A. */
+  projectNo: string | null;
 }
 
 export interface GateFormUnitSetting {

@@ -18,14 +18,14 @@ public static class GateFormEndpoints
         // The Word file, one page per asset. The values typed are saved with the assets when the role may edit them.
         app.MapPost("/api/units/{unitId:int}/gate-forms/generate", async (int unitId, GateFormGenerateRequest request, ClaimsPrincipal user, GateFormService s, CancellationToken ct) =>
         {
-            var (name, content) = await s.GenerateAsync(unitId, request, user.HasPermission(Permissions.AssetsEdit), ct);
+            var (name, content) = await s.GenerateAsync(unitId, request, user.HasPermission(Permissions.AssetsEdit), user.Identity?.Name ?? "unknown", ct);
             return Results.File(content, GateFormService.DocxType, name);
         }).RequirePermission(Permissions.ExcelExport);
 
         // The values typed, saved without printing (forms made outside the app: their Record No. typed by hand).
-        app.MapPost("/api/units/{unitId:int}/gate-forms/save", async (int unitId, GateFormGenerateRequest request, GateFormService s, CancellationToken ct) =>
+        app.MapPost("/api/units/{unitId:int}/gate-forms/save", async (int unitId, GateFormGenerateRequest request, ClaimsPrincipal user, GateFormService s, CancellationToken ct) =>
         {
-            await s.SaveAsync(unitId, request, ct);
+            await s.SaveAsync(unitId, request, user.Identity?.Name ?? "unknown", ct);
             return Results.NoContent();
         }).RequirePermission(Permissions.AssetsEdit);
 
@@ -44,10 +44,18 @@ public static class GateFormEndpoints
         admin.MapPut("/settings/{unitId:int}", (int unitId, SaveGateFormUnitSetting request, GateFormService s, CancellationToken ct) =>
             s.SaveSettingAsync(unitId, request, ct));
 
+        // Values of each plant: project number of the shaft rotation ITR.
+        admin.MapGet("/plants", (GateFormService s, CancellationToken ct) => s.PlantSettingsAsync(ct));
+        admin.MapPut("/plants/{plantId:int}", (int plantId, SaveGateFormPlantSetting request, GateFormService s, CancellationToken ct) =>
+            s.SavePlantSettingAsync(plantId, request, ct));
+
         // Record No. (ITR): code of each discipline and the counters per code and unit.
         admin.MapGet("/record-numbers", (RecordNumbers r, CancellationToken ct) => r.SettingsAsync(ct));
         admin.MapPut("/record-numbers/disciplines/{id:int}", (int id, SaveRecordNoCode request, RecordNumbers r, CancellationToken ct) =>
             r.SaveCodeAsync(id, request, ct));
+        // Code of the shaft rotation ITR (of the form, not of a discipline).
+        admin.MapPut("/record-numbers/shaft-rotation", async (SaveFormRecordNoCode request, RecordNumbers r, CancellationToken ct) =>
+            Results.Ok(new { code = await r.SaveShaftRotationCodeAsync(request, ct) }));
 
         admin.MapGet("/templates", (GateFormService s, CancellationToken ct) => s.TemplatesAsync(ct));
 

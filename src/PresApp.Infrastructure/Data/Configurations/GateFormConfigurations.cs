@@ -44,6 +44,32 @@ internal sealed class GateFormEntryConfiguration : IEntityTypeConfiguration<Gate
     }
 }
 
+internal sealed class AssetFormRecordConfiguration : IEntityTypeConfiguration<AssetFormRecord>
+{
+    public void Configure(EntityTypeBuilder<AssetFormRecord> b)
+    {
+        b.ToTable("AssetFormRecord");
+        b.HasKey(x => new { x.AssetId, x.Kind });
+        b.Property(x => x.Kind).HasConversion<string>().HasMaxLength(20);
+        b.Property(x => x.RecordNo).HasMaxLength(GateFormEntry.TextMaxLength);
+        b.HasOne(x => x.Asset).WithMany().HasForeignKey(x => x.AssetId).OnDelete(DeleteBehavior.Cascade);
+        b.HasIndex(x => x.RecordNo);
+    }
+}
+
+internal sealed class AssetFormRunConfiguration : IEntityTypeConfiguration<AssetFormRun>
+{
+    public void Configure(EntityTypeBuilder<AssetFormRun> b)
+    {
+        b.ToTable("AssetFormRun");
+        b.Property(x => x.Kind).HasConversion<string>().HasMaxLength(20);
+        b.Property(x => x.RecordNo).HasMaxLength(GateFormEntry.TextMaxLength);
+        b.Property(x => x.PrintedBy).HasMaxLength(256);
+        b.HasOne<Domain.Assets.Asset>().WithMany().HasForeignKey(x => x.AssetId).OnDelete(DeleteBehavior.Cascade);
+        b.HasIndex(x => new { x.AssetId, x.Kind, x.Run });
+    }
+}
+
 internal sealed class RecordNoSequenceConfiguration : IEntityTypeConfiguration<RecordNoSequence>
 {
     public void Configure(EntityTypeBuilder<RecordNoSequence> b)

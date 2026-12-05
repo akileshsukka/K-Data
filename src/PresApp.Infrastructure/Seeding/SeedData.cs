@@ -91,8 +91,19 @@ internal static class SeedData
     public static readonly IReadOnlyDictionary<string, string> RecordNoCodes = new Dictionary<string, string>
     {
         ["Static"] = "STAT",
+        ["Rotating"] = "RTM",
         ["Electrical"] = "ELEC",
         ["Piping"] = "PIP",
+    };
+
+    /// <summary>Disciplines whose equipment has the Shaft Rotation ITR (Form SR1) when they are created.</summary>
+    public static readonly string[] ShaftRotationDisciplines = ["Rotating", "Rotating / Mechanical", "Package Mechanical"];
+
+    /// <summary>Project number of the forms of each plant (Shaft Rotation ITR), set when the plant is created.</summary>
+    public static readonly IReadOnlyDictionary<string, string> ProjectNumbers = new Dictionary<string, string>
+    {
+        ["Habshan - 0"] = "PE-113B",
+        ["Habshan - 5"] = "PE-113A",
     };
 
     /// <summary>Plants and units with their Simpro tbl_locationBreakdown ids (schema export 24-Oct-2026).</summary>
@@ -129,6 +140,7 @@ internal static class SeedData
         (AppSettingKeys.ExcelMaxAgeHours, "48", "Maximum hours between exporting an Excel file and uploading it back"),
         (AppSettingKeys.SimproScheduleEnabled, "false", "Daily automatic sync to Simpro"),
         (AppSettingKeys.SimproScheduleTime, "05:00", "Local time (Dubai) of the daily sync"),
+        (AppSettingKeys.ShaftRotationRecordNoCode, "ROT", "Record No. code of the Shaft Rotation ITR (ITR-541-ROT-001-01); empty = typed by hand"),
     ];
 
     /// <summary>Line numbering standard of the client (service designation).</summary>

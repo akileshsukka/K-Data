@@ -17,17 +17,25 @@ public sealed record GateFormTemplateVersionDto(int Id, string FileName, DateTim
 public sealed record GateFormTemplateSlotDto(int PlantId, string PlantName, string Kind, string Units, bool IsBuiltIn, string FileName, List<string> Fields, List<GateFormTemplateVersionDto> Versions);
 public sealed record GateFormUploadResult(GateFormTemplateVersionDto Version, List<string> Notes);
 
+public sealed record GateFormPlantSettingDto(int PlantId, string PlantName, string? ProjectNo);
+public sealed record SaveGateFormPlantSetting(string? ProjectNo);
+
 public sealed record GateFormPrepareRequest(string? Kind, IReadOnlyList<Guid>? AssetIds);
 /// <param name="RecordNoNext">Record No. the asset gets when printed with the field empty (null: typed by hand only).</param>
+/// <param name="LastRun">Shaft rotation ITR: rotations printed so far (0 = none); null for the gate forms.</param>
 public sealed record GateFormRowDto(Guid AssetId, string Code, string? Tag, string? Description, string? RecordNo, DateOnly? Date,
     string Section, string SectionDefault, string? WorkPack, string? WorkPackDefault,
-    string? RecordNoNext = null);
+    string? RecordNoNext = null, int? LastRun = null);
 public sealed record GateFormSkippedDto(string Code, string? Tag, string Reason);
 /// <param name="DocumentsNo">Documents number of the unit (electrical form only; null for the mechanical one).</param>
+/// <param name="ProjectNo">Project number of the plant (shaft rotation ITR only).</param>
+/// <param name="Location">Plant and unit as printed, e.g. "Habshan 5 / Unit 541" (shaft rotation ITR only).</param>
 public sealed record GateFormPrepareDto(string Kind, string TemplateName, bool IsBuiltIn, List<string> Fields, string? Source, string? DocumentsNo,
-    bool CanSave, List<GateFormRowDto> Rows, List<GateFormSkippedDto> Skipped);
-public sealed record GateFormGenerateRow(Guid AssetId, string? RecordNo, DateOnly? Date, string? Section, string? WorkPack);
-public sealed record GateFormGenerateRequest(string? Kind, IReadOnlyList<GateFormGenerateRow>? Rows);
+    bool CanSave, List<GateFormRowDto> Rows, List<GateFormSkippedDto> Skipped, string? ProjectNo = null, string? Location = null);
+/// <param name="LastRun">Shaft rotation ITR: rotations done so far, as on screen (null: the saved value).</param>
+public sealed record GateFormGenerateRow(Guid AssetId, string? RecordNo, DateOnly? Date, string? Section, string? WorkPack, int? LastRun = null);
+/// <param name="NewRotation">Shaft rotation ITR: true prints the next rotation of each asset (-02 after -01); false reprints the last one.</param>
+public sealed record GateFormGenerateRequest(string? Kind, IReadOnlyList<GateFormGenerateRow>? Rows, bool? NewRotation = null);
 
 /// <summary>
 /// Printable section acceptance gate forms (Word), one page per asset:
@@ -40,9 +48,10 @@ public sealed record GateFormGenerateRequest(string? Kind, IReadOnlyList<GateFor
 /// <item>Asset values: Record No., date, and overrides of section (tag / line number) and work pack (P&amp;ID number of a
 /// line). They are saved with the asset so the next print starts from them.</item>
 /// <item>Record No.: an asset printed without one gets the next of its discipline and unit (<see cref="RecordNumbers"/>).</item>
+/// <item><b>Shaft rotation ITR</b> (Form SR1): see GateFormService.ShaftRotation.cs.</item>
 /// </list>
 /// </summary>
-public sealed class GateFormService(PresAppDbContext db, TimeProvider clock, RecordNumbers recordNumbers)
+public sealed partial class GateFormService(PresAppDbContext db, TimeProvider clock, RecordNumbers recordNumbers)
 {
     public const string ElectricalDiscipline = "Electrical";
     public const int MaxAssets = 500;
@@ -54,7 +63,12 @@ public sealed class GateFormService(PresAppDbContext db, TimeProvider clock, Rec
     public static GateFormKind ParseKind(string? kind) =>
         Enum.TryParse<GateFormKind>(kind, ignoreCase: true, out var k) && Enum.IsDefined(k) ? k : throw ApiProblem.Invalid("Unknown gate form.");
 
-    public static string FormTitle(GateFormKind kind) => kind == GateFormKind.Electrical ? "Gate electrical verification" : "Gate verification";
+    public static string FormTitle(GateFormKind kind) => kind switch
+    {
+        GateFormKind.Electrical => "Gate electrical verification",
+        GateFormKind.ShaftRotation => "Shaft rotation ITR",
+        _ => "Gate verification",
+    };
 
     // ------------------------------------------------------------------ unit settings
 
@@ -81,6 +95,23 @@ public sealed class GateFormService(PresAppDbContext db, TimeProvider clock, Rec
         await db.SaveChangesAsync(ct);
         return (await SettingsAsync(ct)).First(x => x.UnitId == unitId);
     }
+
+    /// <summary>Values of each plant: the project number of the shaft rotation ITR.</summary>
+    public async Task<List<GateFormPlantSettingDto>> PlantSettingsAsync(CancellationToken ct) =>
+        await db.Plants.AsNoTracking().Where(p => p.IsActive).OrderBy(p => p.Name)
+            .Select(p => new GateFormPlantSettingDto(p.Id, p.Name, p.ProjectNo)).ToListAsync(ct);
+
+    public async Task<GateFormPlantSettingDto> SavePlantSettingAsync(int plantId, SaveGateFormPlantSetting request, CancellationToken ct)
+    {
+        var p = await db.Plants.FirstOrDefaultAsync(x => x.Id == plantId, ct) ?? throw ApiProblem.NotFound("Plant");
+        var projectNo = Clean(request.ProjectNo, "Project number");
+        if (projectNo?.Length > ProjectNoMaxLength) throw ApiProblem.Invalid($"Project number can have at most {ProjectNoMaxLength} characters.");
+        p.ProjectNo = projectNo;
+        await db.SaveChangesAsync(ct);
+        return new GateFormPlantSettingDto(p.Id, p.Name, p.ProjectNo);
+    }
+
+    private const int ProjectNoMaxLength = 50;
 
     // ------------------------------------------------------------------ templates
 
@@ -162,13 +193,14 @@ public sealed class GateFormService(PresAppDbContext db, TimeProvider clock, Rec
     public async Task<(string FileName, byte[] Content)> SampleAsync(int plantId, GateFormKind kind, int? versionId, CancellationToken ct)
     {
         var (_, name, content) = await TemplateAsync(plantId, kind, versionId, ct);
-        var unit = await db.Units.AsNoTracking().Where(u => u.PlantId == plantId && u.IsActive).OrderBy(u => u.Number).FirstOrDefaultAsync(ct)
+        var unit = await db.Units.AsNoTracking().Include(u => u.Plant).Where(u => u.PlantId == plantId && u.IsActive).OrderBy(u => u.Number).FirstOrDefaultAsync(ct)
                    ?? throw ApiProblem.NotFound("Unit of this plant");
         var setting = await db.GateFormUnitSettings.AsNoTracking().FirstOrDefaultAsync(s => s.UnitId == unit.Id, ct);
         var unitValues = UnitValues(unit, setting, kind);
         var filled = new Dictionary<string, string?>
         {
-            [GateFormDocument.RecordNo] = "REC-0001",
+            [GateFormDocument.RecordNo] = kind == GateFormKind.ShaftRotation ? RecordNoFormat.WithRun(RecordNoFormat.Build("ROT", unit.Number, 1), 1) : "REC-0001",
+            [GateFormDocument.Tag] = $"{unit.Number}-P-101A",
             [GateFormDocument.Date] = FormatDate(SiteClock.Today(clock)),
             [GateFormDocument.Section] = $"{unit.Number}-V-101",
             [GateFormDocument.WorkPack] = $"{unit.Number}-00-30-201",
@@ -183,6 +215,7 @@ public sealed class GateFormService(PresAppDbContext db, TimeProvider clock, Rec
     public async Task<GateFormPrepareDto> PrepareAsync(int unitId, GateFormPrepareRequest request, bool canSave, CancellationToken ct)
     {
         var kind = ParseKind(request.Kind);
+        if (kind == GateFormKind.ShaftRotation) return await PrepareShaftRotationAsync(unitId, request, canSave, ct);
         var unit = await UnitAsync(unitId, ct);
         var setting = await db.GateFormUnitSettings.AsNoTracking().FirstOrDefaultAsync(s => s.UnitId == unitId, ct);
         var (assets, skipped) = await AssetsAsync(unitId, kind, request.AssetIds, ct);
@@ -207,9 +240,11 @@ public sealed class GateFormService(PresAppDbContext db, TimeProvider clock, Rec
     /// Saves the values typed for each asset (when the role may edit) and returns the Word file, one page per asset in the
     /// order of the request. An empty field prints the blank line of the form.
     /// </summary>
-    public async Task<(string FileName, byte[] Content)> GenerateAsync(int unitId, GateFormGenerateRequest request, bool save, CancellationToken ct)
+    public async Task<(string FileName, byte[] Content)> GenerateAsync(int unitId, GateFormGenerateRequest request, bool save, string user, CancellationToken ct)
     {
-        var (kind, unit, setting, pages) = await ApplyAsync(unitId, request, save, assignRecordNo: save, ct);
+        var (kind, unit, setting, pages) = ParseKind(request.Kind) == GateFormKind.ShaftRotation
+            ? await ApplyShaftRotationAsync(unitId, request, save, printing: true, user, ct)
+            : await ApplyAsync(unitId, request, save, assignRecordNo: save, ct);
         var (_, _, content) = await TemplateAsync(unit.PlantId, kind, null, ct);
         var bytes = GateFormDocument.Fill(content, UnitValues(unit, setting, kind), pages);
         return ($"{FormTitle(kind)} - {unit.Name} - {SiteClock.Today(clock):yyyy-MM-dd}.docx", bytes);
@@ -219,8 +254,11 @@ public sealed class GateFormService(PresAppDbContext db, TimeProvider clock, Rec
     /// Saves the values typed for each asset without printing (forms made outside the app). An empty Record No. stays empty:
     /// only a print takes a number.
     /// </summary>
-    public async Task SaveAsync(int unitId, GateFormGenerateRequest request, CancellationToken ct) =>
-        await ApplyAsync(unitId, request, save: true, assignRecordNo: false, ct);
+    public async Task SaveAsync(int unitId, GateFormGenerateRequest request, string user, CancellationToken ct)
+    {
+        if (ParseKind(request.Kind) == GateFormKind.ShaftRotation) await ApplyShaftRotationAsync(unitId, request, save: true, printing: false, user, ct);
+        else await ApplyAsync(unitId, request, save: true, assignRecordNo: false, ct);
+    }
 
     private async Task<(GateFormKind Kind, Unit Unit, GateFormUnitSetting? Setting, List<IReadOnlyDictionary<string, string?>> Pages)> ApplyAsync(
         int unitId, GateFormGenerateRequest request, bool save, bool assignRecordNo, CancellationToken ct)
@@ -296,7 +334,8 @@ public sealed class GateFormService(PresAppDbContext db, TimeProvider clock, Rec
 
     // ------------------------------------------------------------------ helpers
 
-    private sealed record FormAsset(Guid Id, string Code, string? Tag, string? Description, string? PidNumber, GateFormEntry? Entry, string? RecordNoCode);
+    private sealed record FormAsset(Guid Id, string Code, string? Tag, string? Description, string? PidNumber, GateFormEntry? Entry, string? RecordNoCode,
+        AssetFormRecord? Record = null);
 
     /// <summary>The requested assets that have this form, in the order asked; the others with the reason.</summary>
     private async Task<(List<FormAsset> Assets, List<GateFormSkippedDto> Skipped)> AssetsAsync(int unitId, GateFormKind kind, IReadOnlyList<Guid>? requested, CancellationToken ct)
@@ -308,9 +347,13 @@ public sealed class GateFormService(PresAppDbContext db, TimeProvider clock, Rec
             .Select(a => new
             {
                 a.Id, a.Code, a.Tag, a.Description, a.UnitId, a.Type, a.IsActive, Discipline = a.Discipline.Name, a.Discipline.RecordNoCode,
+                a.Discipline.HasShaftRotation,
                 Pid = a.Pipeline == null ? null : a.Pipeline.PidNumber
             }).ToDictionaryAsync(a => a.Id, ct);
         var entries = await db.GateFormEntries.AsNoTracking().Where(e => ids.Contains(e.AssetId)).ToDictionaryAsync(e => e.AssetId, ct);
+        var records = kind == GateFormKind.ShaftRotation
+            ? await db.AssetFormRecords.AsNoTracking().Where(r => ids.Contains(r.AssetId) && r.Kind == kind).ToDictionaryAsync(r => r.AssetId, ct)
+            : [];
 
         var assets = new List<FormAsset>();
         var skipped = new List<GateFormSkippedDto>();
@@ -323,8 +366,12 @@ public sealed class GateFormService(PresAppDbContext db, TimeProvider clock, Rec
                 : kind == GateFormKind.Electrical && a.Type != AssetType.ElectricalInstrument ? "Only E&I items use the electrical form."
                 : kind == GateFormKind.Electrical && !string.Equals(a.Discipline, ElectricalDiscipline, StringComparison.OrdinalIgnoreCase)
                     ? $"Only discipline {ElectricalDiscipline} (motors) has this form; this item is {a.Discipline}."
+                : kind == GateFormKind.ShaftRotation && a.Type != AssetType.Equipment ? "Only equipment has the shaft rotation ITR."
+                : kind == GateFormKind.ShaftRotation && !a.HasShaftRotation
+                    ? $"Discipline {a.Discipline} has no shaft rotation ITR (Admin → Gate forms)."
                 : null;
-            if (reason is null) assets.Add(new FormAsset(a.Id, a.Code, a.Tag, a.Description, a.Pid, entries.GetValueOrDefault(a.Id), a.RecordNoCode));
+            if (reason is null)
+                assets.Add(new FormAsset(a.Id, a.Code, a.Tag, a.Description, a.Pid, entries.GetValueOrDefault(a.Id), a.RecordNoCode, records.GetValueOrDefault(a.Id)));
             else skipped.Add(new GateFormSkippedDto(a.Code, a.Tag, reason));
         }
         return (assets, skipped);
@@ -349,7 +396,12 @@ public sealed class GateFormService(PresAppDbContext db, TimeProvider clock, Rec
     internal static (string FileName, byte[] Content) BuiltIn(GateFormKind kind)
     {
         // Every plant (unit 541 of Habshan 5 included) uses the work pack layout.
-        var resource = kind == GateFormKind.Electrical ? "GateForm_Electrical.docx" : "GateForm_WorkPack.docx";
+        var resource = kind switch
+        {
+            GateFormKind.Electrical => "GateForm_Electrical.docx",
+            GateFormKind.ShaftRotation => "GateForm_ShaftRotation.docx",
+            _ => "GateForm_WorkPack.docx",
+        };
         var content = BuiltInCache.GetOrAdd(resource, r =>
         {
             using var stream = typeof(GateFormService).Assembly.GetManifestResourceStream(r) ?? throw new InvalidOperationException($"Missing resource {r}.");
@@ -360,12 +412,19 @@ public sealed class GateFormService(PresAppDbContext db, TimeProvider clock, Rec
         return (resource, content);
     }
 
+    /// <summary>Values shared by every page of the unit. <paramref name="unit"/> needs its plant.</summary>
     private static Dictionary<string, string?> UnitValues(Unit unit, GateFormUnitSetting? setting, GateFormKind kind) => new()
     {
         [GateFormDocument.Unit] = unit.Number.ToString(CultureInfo.InvariantCulture),
         [GateFormDocument.Source] = SourceOf(setting, kind),
         [GateFormDocument.DocumentsNo] = DocumentsNoOf(setting, kind),
+        [GateFormDocument.ProjectNo] = unit.Plant?.ProjectNo,
+        [GateFormDocument.Location] = LocationOf(unit),
     };
+
+    /// <summary>"Habshan 5 / Unit 541".</summary>
+    internal static string LocationOf(Unit unit) =>
+        unit.Plant is null ? unit.Name : $"{PlantNames.Printed(unit.Plant.Name)} / {unit.Name}";
 
     /// <summary>Documents number of the unit: the electrical form only, with no fallback (each unit has its own).</summary>
     private static string? DocumentsNoOf(GateFormUnitSetting? s, GateFormKind kind) =>

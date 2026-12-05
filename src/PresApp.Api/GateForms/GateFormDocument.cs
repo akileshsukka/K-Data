@@ -9,12 +9,12 @@ using DW = DocumentFormat.OpenXml.Drawing.Wordprocessing;
 namespace PresApp.Api.GateForms;
 
 /// <summary>
-/// A field of the gate form: its marker in the Word template and what is printed when it has no value. <paramref name="OnlyFor"/>:
-/// the one form that has the field (null: both forms).
+/// A field of the forms: its marker in the Word template and what is printed when it has no value. <paramref name="Kinds"/>:
+/// the forms that have the field (null: every form).
 /// </summary>
-public sealed record GateFormMarker(string Name, string Label, bool PerUnit, string Blank, GateFormKind? OnlyFor = null)
+public sealed record GateFormMarker(string Name, string Label, bool PerUnit, string Blank, GateFormKind[]? Kinds = null)
 {
-    public bool AppliesTo(GateFormKind kind) => OnlyFor is null || OnlyFor == kind;
+    public bool AppliesTo(GateFormKind kind) => Kinds is null || Kinds.Contains(kind);
 }
 
 /// <summary>
@@ -23,8 +23,9 @@ public sealed record GateFormMarker(string Name, string Label, bool PerUnit, str
 /// <list type="bullet">
 /// <item>The body is repeated once per asset, each copy starting on a new page.</item>
 /// <item>Headers and footers are shared by every page, so they may only hold the unit's markers (<c>{{UNIT}}</c>, <c>{{SOURCE}}</c>,
-/// <c>{{DOCUMENTS_NO}}</c>).</item>
-/// <item>A field of one form only (<c>{{DOCUMENTS_NO}}</c>: electrical) is refused in a template of the other form.</item>
+/// <c>{{DOCUMENTS_NO}}</c>, <c>{{PROJECT_NO}}</c>, <c>{{LOCATION}}</c>).</item>
+/// <item>A field of some forms only (<c>{{DOCUMENTS_NO}}</c>: electrical; <c>{{TAG}}</c>: shaft rotation) is refused in a template
+/// of another form.</item>
 /// <item>A marker may be split by Word into several pieces of text (spelling marks, partial formatting): it is still found,
 /// and the value takes the formatting of its first character.</item>
 /// <item>A field without a value prints the blank line of the client form.</item>
@@ -40,18 +41,30 @@ public static partial class GateFormDocument
     public const string WorkPack = "WORKPACK";
     public const string Description = "DESCRIPTION";
     public const string DocumentsNo = "DOCUMENTS_NO";
+    public const string Tag = "TAG";
+    public const string ProjectNo = "PROJECT_NO";
+    public const string Location = "LOCATION";
+
+    private static readonly GateFormKind[] GateForms = [GateFormKind.Mechanical, GateFormKind.Electrical];
+    private static readonly GateFormKind[] ShaftRotationOnly = [GateFormKind.ShaftRotation];
 
     public static readonly IReadOnlyList<GateFormMarker> Markers =
     [
         new(Unit, "Unit number", true, ""),
         new(Source, "Source document of the unit", true, ""),
         new(RecordNo, "Record No.", false, new string('_', 26)),
-        new(Date, "Date", false, new string('_', 30)),
-        new(Section, "System / circuit / section (tag or line number)", false, new string('_', 18)),
-        new(WorkPack, "Work pack / P&ID rev.", false, new string('_', 18)),
+        new(Date, "Date", false, new string('_', 30), GateForms),
+        new(Section, "System / circuit / section (tag or line number)", false, new string('_', 18), GateForms),
+        new(WorkPack, "Work pack / P&ID rev.", false, new string('_', 18), GateForms),
         new(Description, "Tag description", false, new string('_', 18)),
-        new(DocumentsNo, "Documents number of the unit", true, new string('_', 22), GateFormKind.Electrical),
+        new(DocumentsNo, "Documents number of the unit", true, new string('_', 22), [GateFormKind.Electrical]),
+        new(Tag, "Tag number", false, "", ShaftRotationOnly),
+        new(ProjectNo, "Project number of the plant", true, "", ShaftRotationOnly),
+        new(Location, "Plant and unit, e.g. Habshan 5 / Unit 541", true, "", ShaftRotationOnly),
     ];
+
+    /// <summary>The field each page needs to say which asset it is: the tag (or line number) of the asset.</summary>
+    public static string Required(GateFormKind kind) => kind == GateFormKind.ShaftRotation ? Tag : Section;
 
     private static readonly Dictionary<string, GateFormMarker> ByName = Markers.ToDictionary(m => m.Name);
 
@@ -88,19 +101,26 @@ public static partial class GateFormDocument
         foreach (var name in bodyMarkers.Concat(sharedMarkers).Distinct().Where(n => !ByName.ContainsKey(n)))
             errors.Add($"{{{{{name}}}}} is not a known field. Known fields: {string.Join(", ", Markers.Where(m => m.AppliesTo(kind)).Select(m => $"{{{{{m.Name}}}}}"))}.");
         foreach (var name in bodyMarkers.Concat(sharedMarkers).Distinct().Where(n => ByName.TryGetValue(n, out var m) && !m.AppliesTo(kind)))
-            errors.Add($"{{{{{name}}}}} is a field of the {ByName[name].OnlyFor!.Value.ToString().ToLowerInvariant()} form only, not of this one.");
+            errors.Add($"{{{{{name}}}}} is a field of the {string.Join(" and ", ByName[name].Kinds!.Select(FormName))} form only, not of this one.");
         foreach (var name in sharedMarkers.Distinct().Where(n => ByName.TryGetValue(n, out var m) && !m.PerUnit))
             errors.Add($"{{{{{name}}}}} is in a header or footer, which every page shares: only {string.Join(", ", Markers.Where(m => m.PerUnit && m.AppliesTo(kind)).Select(m => $"{{{{{m.Name}}}}}"))} can go there.");
-        if (!bodyMarkers.Contains(Section))
-            errors.Add($"{{{{{Section}}}}} is missing: it is where the tag or line number of each asset goes.");
+        var required = Required(kind);
+        if (!bodyMarkers.Contains(required))
+            errors.Add($"{{{{{required}}}}} is missing: it is where the tag{(kind == GateFormKind.ShaftRotation ? "" : " or line number")} of each asset goes.");
 
         var all = bodyMarkers.Concat(sharedMarkers).ToHashSet();
-        foreach (var m in Markers.Where(m => m.Name != Section && m.AppliesTo(kind) && !all.Contains(m.Name)))
+        foreach (var m in Markers.Where(m => m.Name != required && m.AppliesTo(kind) && !all.Contains(m.Name)))
             notes.Add($"No {{{{{m.Name}}}}}: {m.Label} is not printed by the app.");
 
         var fields = Markers.Select(m => m.Name).Where(all.Contains).ToList();
         return new Inspection(fields, errors, notes);
     }
+
+    private static string FormName(GateFormKind kind) => kind switch
+    {
+        GateFormKind.ShaftRotation => "shaft rotation",
+        _ => kind.ToString().ToLowerInvariant(),
+    };
 
     /// <summary>Markers of every paragraph under <paramref name="root"/>; text with "{{" or "}}" that is not a whole marker is reported.</summary>
     private static void Collect(OpenXmlElement root, List<string> found, List<string> errors)
@@ -231,7 +251,12 @@ public static partial class GateFormDocument
         }
         else
         {
-            copy.Insert(0, new Paragraph(new Run(new Break { Type = BreakValues.Page })));
+            // A template that starts with a table (shaft rotation ITR): a tiny paragraph starts the page, so it takes almost
+            // no room on a form made to fit one page.
+            copy.Insert(0, new Paragraph(new ParagraphProperties(
+                new PageBreakBefore(),
+                new SpacingBetweenLines { Before = "0", After = "0", Line = "20", LineRule = LineSpacingRuleValues.Exact },
+                new ParagraphMarkRunProperties(new FontSize { Val = "2" }))));
         }
     }
 

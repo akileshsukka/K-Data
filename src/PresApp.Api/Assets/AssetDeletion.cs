@@ -56,6 +56,8 @@ public sealed partial class AssetDeletion(PresAppDbContext db, AuditContext audi
         db.DocumentLinks.RemoveRange(await db.DocumentLinks.Where(l => deletable.Contains(l.AssetId)).ToListAsync(ct));
         db.SimproForcedAssets.RemoveRange(await db.SimproForcedAssets.Where(f => deletable.Contains(f.AssetId)).ToListAsync(ct));
         db.GateFormEntries.RemoveRange(await db.GateFormEntries.Where(f => deletable.Contains(f.AssetId)).ToListAsync(ct));
+        db.AssetFormRecords.RemoveRange(await db.AssetFormRecords.Where(f => deletable.Contains(f.AssetId)).ToListAsync(ct));
+        db.AssetFormRuns.RemoveRange(await db.AssetFormRuns.Where(f => deletable.Contains(f.AssetId)).ToListAsync(ct));
 
         var batch = Guid.NewGuid();
         var now = clock.GetUtcNow().UtcDateTime;

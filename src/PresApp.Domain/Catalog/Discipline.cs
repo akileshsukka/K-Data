@@ -17,6 +17,12 @@ public class Discipline
     /// </summary>
     public string? RecordNoCode { get; set; }
 
+    /// <summary>
+    /// Its equipment has the Shaft Rotation ITR (Form SR1): Rotating and Package Mechanical. Configurable by admin
+    /// (Admin → Gate forms).
+    /// </summary>
+    public bool HasShaftRotation { get; set; }
+
     public bool SyncToSimpro { get; set; }
     public int SortOrder { get; set; }
     public bool IsActive { get; set; } = true;
