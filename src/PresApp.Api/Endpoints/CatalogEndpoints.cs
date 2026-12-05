@@ -15,7 +15,7 @@ public static class CatalogEndpoints
     public sealed record UnitDto(int Id, string Name, int Number);
     public sealed record PlantDto(int Id, string Name, IReadOnlyList<UnitDto> Units);
     public sealed record OptionSetDto(string Key, string Label, IReadOnlyList<string> Values);
-    public sealed record DisciplineDto(int Id, string Name, string AssetType, string? Prefix);
+    public sealed record DisciplineDto(int Id, string Name, string AssetType, string? Prefix, bool HasShaftRotation);
     public sealed record FieldDto(string Key, string Label, string Section, string Kind, string? OptionSet, int MaxLength,
         string Permission, int? Gate, bool BulkEditable, string? OnlyFor, string? PipelineOptionSet = null, bool PipelineMultiple = false);
     public sealed record LineCodeDto(int Id, string Kind, string Code, string Description, bool IsActive, int? UnitId = null, string? UnitName = null);
@@ -42,7 +42,7 @@ public static class CatalogEndpoints
 
         group.MapGet("/disciplines", async (PresAppDbContext db, CancellationToken ct) =>
             (await db.Disciplines.AsNoTracking().Where(d => d.IsActive).OrderBy(d => d.SortOrder).ToListAsync(ct))
-            .Select(d => new DisciplineDto(d.Id, d.Name, d.AssetType.ToString(), d.Prefix)));
+            .Select(d => new DisciplineDto(d.Id, d.Name, d.AssetType.ToString(), d.Prefix, d.HasShaftRotation)));
 
         group.MapGet("/fields", () => PreservationFields.All.Select(f =>
             new FieldDto(f.Key, f.Label, f.Section, f.Kind.ToString(), f.OptionSet, f.MaxLength, f.Permission, f.Gate, f.BulkEditable && f.IsEditable, f.OnlyFor?.ToString(), f.PipelineOptionSet, f.PipelineMultiple)));

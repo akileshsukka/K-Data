@@ -11,6 +11,12 @@ public class AppSetting
 public static class AppSettingKeys
 {
     public const string ExcelMaxAgeHours = "Excel.MaxAgeHours";
+
+    /// <summary>
+    /// Record No. code of the Shaft Rotation ITR (ROT → ITR-541-ROT-001-01). It belongs to the form, not to a discipline: the
+    /// gate form of the same equipment keeps its discipline's code (RTM). Empty = typed by hand.
+    /// </summary>
+    public const string ShaftRotationRecordNoCode = "GateForms.ShaftRotationCode";
     public const string SimproScheduleEnabled = "Simpro.Schedule.Enabled";
     public const string SimproScheduleTime = "Simpro.Schedule.TimeLocal";
     public const string MonitoringIntervalDays = "Monitoring.IntervalDays";

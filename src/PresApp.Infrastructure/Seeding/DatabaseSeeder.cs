@@ -180,7 +180,8 @@ public sealed class DatabaseSeeder(PresAppDbContext db, ILogger<DatabaseSeeder> 
             db.Disciplines.Add(new Discipline
             {
                 Name = d.Name, AssetType = d.Type, Prefix = d.Prefix, SyncToSimpro = d.Simpro, SortOrder = d.Sort,
-                RecordNoCode = SeedData.RecordNoCodes.GetValueOrDefault(d.Name)
+                RecordNoCode = SeedData.RecordNoCodes.GetValueOrDefault(d.Name),
+                HasShaftRotation = SeedData.ShaftRotationDisciplines.Contains(d.Name)
             });
         }
     }
@@ -201,7 +202,7 @@ public sealed class DatabaseSeeder(PresAppDbContext db, ILogger<DatabaseSeeder> 
             var plant = plants.FirstOrDefault(p => p.Name == plantName);
             if (plant is null)
             {
-                plant = new Plant { Name = plantName, SimproLocationId = plantId };
+                plant = new Plant { Name = plantName, SimproLocationId = plantId, ProjectNo = SeedData.ProjectNumbers.GetValueOrDefault(plantName) };
                 db.Plants.Add(plant);
             }
             foreach (var (unitName, number, unitId) in units.Where(u => !unitNames.Contains(u.Unit)))

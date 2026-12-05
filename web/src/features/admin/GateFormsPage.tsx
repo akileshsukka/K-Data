@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, download, upload } from "../../api/client";
-import type { GateFormTemplateSlot, GateFormTemplateVersion, GateFormUnitSetting, RecordNoCode, RecordNoSettings } from "../../api/types";
+import type { GateFormPlantSetting, GateFormTemplateSlot, GateFormTemplateVersion, GateFormUnitSetting, RecordNoCode, RecordNoSettings } from "../../api/types";
 import { Button } from "../../components/Button";
 import { TextInput } from "../../components/Field";
 import { PageHeader } from "../../components/PageHeader";
@@ -9,7 +9,11 @@ import { formatDateTime } from "../../components/dates";
 import { useToast } from "../../components/Toast";
 import { AdminTabs } from "./AdminTabs";
 
-const kindLabel = { Mechanical: "Mechanical (G1–G8) · Equipment and Pipeline registers", Electrical: "Electrical motors (E1–E8) · E&I register" } as const;
+const kindLabel = {
+  Mechanical: "Mechanical (G1–G8) · Equipment and Pipeline registers",
+  Electrical: "Electrical motors (E1–E8) · E&I register",
+  ShaftRotation: "Shaft rotation ITR (Form SR1) · Equipment register, disciplines with shaft rotation",
+} as const;
 
 const markers: [string, string][] = [
   ["{{UNIT}}", "Unit number (header)"],
@@ -20,21 +24,38 @@ const markers: [string, string][] = [
   ["{{WORKPACK}}", "Work pack / P&ID rev."],
   ["{{DESCRIPTION}}", "Tag description (from the asset)"],
   ["{{DOCUMENTS_NO}}", "Documents number of the unit (below) · electrical form only"],
+  ["{{TAG}}", "Tag number (required) · shaft rotation ITR only"],
+  ["{{PROJECT_NO}}", "Project number of the plant (below) · shaft rotation ITR only"],
+  ["{{LOCATION}}", "Plant and unit, Habshan 5 / Unit 541 · shaft rotation ITR only"],
 ];
 
 /** Printable gate forms: values of each unit and the Word templates of each plant (versions, sample, built-in). */
 export function GateFormsPage() {
   const settings = useQuery({ queryKey: ["gate-form-settings"], queryFn: ({ signal }) => api<GateFormUnitSetting[]>("/api/gate-forms/settings", { signal }) });
   const templates = useQuery({ queryKey: ["gate-form-templates"], queryFn: ({ signal }) => api<GateFormTemplateSlot[]>("/api/gate-forms/templates", { signal }) });
+  const plants = useQuery({ queryKey: ["gate-form-plants"], queryFn: ({ signal }) => api<GateFormPlantSetting[]>("/api/gate-forms/plants", { signal }) });
 
   return (
     <div>
       <AdminTabs />
-      <PageHeader title="Gate forms" description="Printable section acceptance gate forms (Word), generated from the registers with one page per selected asset." />
+      <PageHeader title="Gate forms" description="Printable section acceptance gate forms and shaft rotation ITRs (Word), generated from the registers with one page per selected asset." />
+
+      <section className="mt-6 rounded-lg border border-line bg-panel">
+        <h2 className="px-5 pt-5 text-xl font-semibold">Values of each plant</h2>
+        <p className="px-5 pt-1 text-muted">Printed on the shaft rotation ITR of every equipment of the plant. Left empty, it prints blank after a warning.</p>
+        <div className="mt-3 overflow-x-auto">
+          <table className="w-full min-w-[36rem] text-left">
+            <thead className="text-sm text-muted">
+              <tr>{["Plant", "Project No.", ""].map((h) => <th key={h} className="border-y border-line px-4 py-2.5 font-semibold">{h}</th>)}</tr>
+            </thead>
+            <tbody>{plants.data?.map((p) => <PlantRow key={p.plantId} p={p} />)}</tbody>
+          </table>
+        </div>
+      </section>
 
       <section className="mt-6 rounded-lg border border-line bg-panel">
         <h2 className="px-5 pt-5 text-xl font-semibold">Values of each unit</h2>
-        <p className="px-5 pt-1 text-muted">Printed on every form of the unit. The electrical form left empty uses the mechanical source (the same source document). The documents number is only on the electrical form, the same for every motor of the unit. A unit without a source or documents number can still print its forms, with them left empty, after a warning.</p>
+        <p className="px-5 pt-1 text-muted">Printed on every form of the unit. The mechanical source is also the DNV doc. of the shaft rotation ITR. The electrical form left empty uses the mechanical source (the same source document). The documents number is only on the electrical form, the same for every motor of the unit. A unit without a source or documents number can still print its forms, with them left empty, after a warning.</p>
         <div className="mt-3 overflow-x-auto">
           <table className="w-full min-w-[52rem] text-left">
             <thead className="text-sm text-muted">
@@ -52,7 +73,8 @@ export function GateFormsPage() {
         <p className="mt-1 max-w-4xl text-muted">
           A template is the client's Word form with markers where the app writes the values; everything else (fonts, colours, tables, logo) is printed as it is.
           To change one, download the template in use, edit it in Word, keep the markers and upload it. It is checked and kept as a new version:
-          download its sample, then activate it. Headers and footers can only hold <code>{"{{UNIT}}"}</code>, <code>{"{{SOURCE}}"}</code> and, on the electrical form, <code>{"{{DOCUMENTS_NO}}"}</code>.
+          download its sample, then activate it. Headers and footers can only hold <code>{"{{UNIT}}"}</code>, <code>{"{{SOURCE}}"}</code>, on the electrical form <code>{"{{DOCUMENTS_NO}}"}</code>
+          and on the shaft rotation ITR <code>{"{{PROJECT_NO}}"}</code> and <code>{"{{LOCATION}}"}</code>.
         </p>
         <dl className="mt-3 grid max-w-3xl grid-cols-[auto_1fr] gap-x-4 gap-y-0.5 text-sm">
           {markers.map(([m, d]) => <div key={m} className="contents"><dt><code>{m}</code></dt><dd className="text-muted">{d}</dd></div>)}
@@ -76,10 +98,16 @@ function RecordNumbersSection() {
         Reprints keep it. It can always be typed by hand in the form dialog (with “Save without printing” for forms made outside the app);
         a typed number above the counter moves the counter up. A discipline without a code has its Record No. typed by hand.
       </p>
+      <p className="mt-2 max-w-4xl text-muted">
+        The shaft rotation ITR has its own code, of the form and not of the discipline, so a rotating equipment keeps its gate form number (RTM) and its
+        SR1 number (ROT) apart. Each rotation prints the ITR No. with its number after it: <code>ITR-541-ROT-001-01</code>, <code>-02</code>…
+        Tick <span className="font-semibold text-ink">Shaft rotation</span> for the disciplines whose equipment has it.
+      </p>
+      {data.data && <RotationCode code={data.data.shaftRotationCode} />}
       <div className="mt-4 grid gap-6 lg:grid-cols-2">
         <table className="w-full text-left">
           <thead className="text-sm text-muted">
-            <tr>{["Discipline", "Register", "Code", ""].map((h) => <th key={h} className="border-b border-line py-2 pr-3 font-semibold">{h}</th>)}</tr>
+            <tr>{["Discipline", "Register", "Code", "Shaft rotation", ""].map((h) => <th key={h} className="border-b border-line py-2 pr-3 font-semibold">{h}</th>)}</tr>
           </thead>
           <tbody>{data.data?.codes.map((c) => <CodeRow key={c.disciplineId} c={c} />)}</tbody>
         </table>
@@ -110,9 +138,13 @@ function CodeRow({ c }: { c: RecordNoCode }) {
   const toast = useToast();
   const queryClient = useQueryClient();
   const [code, setCode] = useState(c.code ?? "");
-  useEffect(() => setCode(c.code ?? ""), [c]);
+  const [rotation, setRotation] = useState(c.hasShaftRotation);
+  useEffect(() => {
+    setCode(c.code ?? "");
+    setRotation(c.hasShaftRotation);
+  }, [c]);
   const save = useMutation({
-    mutationFn: () => api<RecordNoCode>(`/api/gate-forms/record-numbers/disciplines/${c.disciplineId}`, { method: "PUT", body: { code } }),
+    mutationFn: () => api<RecordNoCode>(`/api/gate-forms/record-numbers/disciplines/${c.disciplineId}`, { method: "PUT", body: { code, hasShaftRotation: rotation } }),
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["record-numbers"] }); toast(`${c.discipline} saved`); },
     onError: (e) => toast(e.message, "error"),
   });
@@ -121,7 +153,54 @@ function CodeRow({ c }: { c: RecordNoCode }) {
       <td className="py-2 pr-3 font-semibold text-ink">{c.discipline}</td>
       <td className="py-2 pr-3 text-muted">{registerLabel[c.register] ?? c.register}</td>
       <td className="py-2 pr-3"><TextInput value={code} className="w-28 uppercase" maxLength={10} placeholder="By hand" onChange={(e) => setCode(e.target.value.toUpperCase())} /></td>
-      <td className="py-2 text-right"><Button variant="secondary" busy={save.isPending} disabled={code.trim() === (c.code ?? "")} onClick={() => save.mutate()}>Save</Button></td>
+      <td className="py-2 pr-3">
+        {c.register === "Equipment" && (
+          <input type="checkbox" checked={rotation} onChange={(e) => setRotation(e.target.checked)} aria-label={`${c.discipline} has the shaft rotation ITR`}
+            title="Its equipment has the shaft rotation ITR (Form SR1)" />
+        )}
+      </td>
+      <td className="py-2 text-right"><Button variant="secondary" busy={save.isPending} disabled={code.trim() === (c.code ?? "") && rotation === c.hasShaftRotation} onClick={() => save.mutate()}>Save</Button></td>
+    </tr>
+  );
+}
+
+/** Code of the shaft rotation ITR (ROT). */
+function RotationCode({ code: saved }: { code: string | null }) {
+  const toast = useToast();
+  const queryClient = useQueryClient();
+  const [code, setCode] = useState(saved ?? "");
+  useEffect(() => setCode(saved ?? ""), [saved]);
+  const save = useMutation({
+    mutationFn: () => api<{ code: string | null }>("/api/gate-forms/record-numbers/shaft-rotation", { method: "PUT", body: { code } }),
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["record-numbers"] }); toast("Shaft rotation ITR code saved"); },
+    onError: (e) => toast(e.message, "error"),
+  });
+  return (
+    <div className="mt-3 flex flex-wrap items-end gap-2">
+      <label className="block">
+        <span className="text-sm font-semibold text-ink">Shaft rotation ITR code</span>
+        <TextInput value={code} className="w-28 uppercase" maxLength={10} placeholder="By hand" onChange={(e) => setCode(e.target.value.toUpperCase())} />
+      </label>
+      <Button variant="secondary" busy={save.isPending} disabled={code.trim() === (saved ?? "")} onClick={() => save.mutate()}>Save</Button>
+    </div>
+  );
+}
+
+function PlantRow({ p }: { p: GateFormPlantSetting }) {
+  const toast = useToast();
+  const queryClient = useQueryClient();
+  const [projectNo, setProjectNo] = useState(p.projectNo ?? "");
+  useEffect(() => setProjectNo(p.projectNo ?? ""), [p]);
+  const save = useMutation({
+    mutationFn: () => api<GateFormPlantSetting>(`/api/gate-forms/plants/${p.plantId}`, { method: "PUT", body: { projectNo } }),
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["gate-form-plants"] }); toast(`${p.plantName} saved`); },
+    onError: (e) => toast(e.message, "error"),
+  });
+  return (
+    <tr className="border-b border-line last:border-0">
+      <td className="px-4 py-2.5 font-semibold text-ink">{p.plantName}</td>
+      <td className="px-4 py-2.5"><TextInput value={projectNo} placeholder="Not set" maxLength={50} onChange={(e) => setProjectNo(e.target.value)} /></td>
+      <td className="px-4 py-2.5 text-right"><Button variant="secondary" busy={save.isPending} disabled={projectNo.trim() === (p.projectNo ?? "")} onClick={() => save.mutate()}>Save</Button></td>
     </tr>
   );
 }

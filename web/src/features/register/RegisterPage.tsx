@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
 import { Perm, PipingFieldKeys, pipingFixedKeys, type AssetType, type ClientView, type DashboardCard, type GateDocStatus, type PipingView, type RegisterRow, type SetActiveResult } from "../../api/types";
-import { useCustomFields, useLineCodes, useUnit } from "../../app/useCatalog";
+import { useCustomFields, useDisciplines, useLineCodes, useUnit } from "../../app/useCatalog";
 import { useSession } from "../../app/session";
 import { Button } from "../../components/Button";
 import { SelectInput, TextInput } from "../../components/Field";
@@ -204,6 +204,8 @@ function RegisterView({ unitId, type }: { unitId: number; type: AssetType }) {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [grouping, setGrouping] = useState(false);
   const [gateForms, setGateForms] = useState(false);
+  const [rotationForms, setRotationForms] = useState(false);
+  const disciplines = useDisciplines();
   const text = useDebounced(f.text.trim().toLowerCase(), 300);
 
   const rows = useQuery({
@@ -351,6 +353,11 @@ function RegisterView({ unitId, type }: { unitId: number; type: AssetType }) {
   const formIds = type === "ElectricalInstrument"
     ? all.filter((r) => r.isActive && selected.has(r.id) && r.discipline.toLowerCase() === "electrical").map((r) => r.id)
     : activeSelected;
+  // Shaft Rotation ITR (Form SR1): the selected equipment whose discipline has it (Rotating, Package Mechanical).
+  const rotationDisciplines = new Set(disciplines.data?.filter((d) => d.hasShaftRotation).map((d) => d.name.toLowerCase()));
+  const rotationIds = type === "Equipment"
+    ? all.filter((r) => r.isActive && selected.has(r.id) && rotationDisciplines.has(r.discipline.toLowerCase())).map((r) => r.id)
+    : [];
   const [deleting, setDeleting] = useState(false);
 
   // Deactivate / reactivate in bulk: nothing is deleted, the assets come back with "Inactive only" + Reactivate.
@@ -421,6 +428,12 @@ function RegisterView({ unitId, type }: { unitId: number; type: AssetType }) {
               <Button variant="secondary" onClick={() => setGateForms(true)}
                 title={type === "ElectricalInstrument" ? "Printable gate forms (E1–E8) of the selected electrical items, one page each" : "Printable gate forms (G1–G8), one page per selected asset"}>
                 Gate forms ({formIds.length})
+              </Button>
+            )}
+            {session.can(Perm.excelExport) && rotationIds.length > 0 && (
+              <Button variant="secondary" onClick={() => setRotationForms(true)}
+                title="Shaft Rotation ITR (Form SR1) of the selected rotating equipment, one page per tag">
+                Shaft rotation ITR ({rotationIds.length})
               </Button>
             )}
             {canManage && activeSelected.length > 0 && (
@@ -662,6 +675,7 @@ function RegisterView({ unitId, type }: { unitId: number; type: AssetType }) {
 
       <AddToGroupDialog open={grouping} onClose={() => setGrouping(false)} unitId={unitId} assetIds={activeSelected} onDone={() => setSelected(new Set())} />
       <GateFormDialog open={gateForms} onClose={() => setGateForms(false)} unitId={unitId} kind={formKind} assetIds={formIds} />
+      <GateFormDialog open={rotationForms} onClose={() => setRotationForms(false)} unitId={unitId} kind="ShaftRotation" assetIds={rotationIds} />
       <DeleteAssetsDialog open={deleting} onClose={() => setDeleting(false)} assetIds={[...selected]} onDone={() => setSelected(new Set())} />
 
       {(rows.isPending || (f.card && card.isPending)) && <p className="mt-6 text-muted">Loading…</p>}

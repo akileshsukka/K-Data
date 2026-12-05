@@ -10,6 +10,7 @@ internal sealed class PlantConfiguration : IEntityTypeConfiguration<Plant>
     {
         b.ToTable("Plant");
         b.Property(x => x.Name).HasMaxLength(100).IsRequired();
+        b.Property(x => x.ProjectNo).HasMaxLength(50);
         b.HasIndex(x => x.Name).IsUnique();
     }
 }

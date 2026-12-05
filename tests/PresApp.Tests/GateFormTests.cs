@@ -28,6 +28,8 @@ public sealed class GateFormTests : IClassFixture<TestApp>
     [InlineData(GateFormKind.Mechanical, "GateForm_WorkPack.docx", new[] { "UNIT", "SOURCE", "RECORD_NO", "DATE", "SECTION", "WORKPACK" })]
     // The signed client form: Equipment Tag Number, Date, Tag Description, Documents number (of the unit); no Record No.
     [InlineData(GateFormKind.Electrical, "GateForm_Electrical.docx", new[] { "UNIT", "SOURCE", "DATE", "SECTION", "DESCRIPTION", "DOCUMENTS_NO" })]
+    // Form SR1: the header only (date, drawing, driver tag, data sheet and the checklist are written by hand).
+    [InlineData(GateFormKind.ShaftRotation, "GateForm_ShaftRotation.docx", new[] { "SOURCE", "RECORD_NO", "DESCRIPTION", "TAG", "PROJECT_NO", "LOCATION" })]
     public void Built_in_templates_hold_every_field_of_the_client_form(GateFormKind kind, string resource, string[] fields)
     {
         var (name, content) = GateFormService.BuiltIn(kind);
@@ -467,6 +469,133 @@ public sealed class GateFormTests : IClassFixture<TestApp>
         Assert.Equal("ITR-041-STAT-012", (await PrepareAsync(admin, unitId, "Mechanical", fifth)).GetProperty("rows")[0].GetProperty("recordNoNext").GetString());
     }
 
+    // ------------------------------------------------------------------ shaft rotation ITR
+
+    [Fact]
+    public async Task Shaft_rotation_itr_fills_the_header_and_counts_each_rotation_apart_from_the_gate_form_record_no()
+    {
+        var unitId = await UnitAsync("Unit 541");
+        var pump = await CreateAsync(unitId, "Equipment", "Rotating", "541-P-901A");
+        var package = await CreateAsync(unitId, "Equipment", "Package Mechanical", "541-PK-901");
+        var vessel = await CreateAsync(unitId, "Equipment", "Static", "541-V-911");
+
+        var prepared = await PrepareAsync(admin, unitId, "ShaftRotation", pump, package, vessel);
+        Assert.Equal("PE-113A", prepared.GetProperty("projectNo").GetString());
+        Assert.Equal("Habshan 5 / Unit 541", prepared.GetProperty("location").GetString());
+        Assert.Equal("DOD-52618-H5-541-69-00-156", prepared.GetProperty("source").GetString());
+        var rows = prepared.GetProperty("rows").EnumerateArray().ToList();
+        Assert.Equal(2, rows.Count);
+        Assert.Contains("no shaft rotation ITR", prepared.GetProperty("skipped")[0].GetProperty("reason").GetString());
+        Assert.Equal(0, rows[0].GetProperty("lastRun").GetInt32());
+        Assert.StartsWith("ITR-541-ROT-", rows[0].GetProperty("recordNoNext").GetString());
+
+        var first = await GenerateRotationAsync(unitId, newRotation: true, (pump, null, null), (package, null, null));
+        Assert.Equal(2, first.Pages.Count);
+        Assert.Contains("HABSHAN GAS COMPLEX", first.Header);
+        Assert.Contains("Rev 02", first.Pages[0]);
+        Assert.DoesNotContain("Rev 01  |  Sheet", first.Pages[0]);
+        Assert.Contains("541-P-901A", first.Pages[0]);
+        Assert.Contains("Item 541-P-901A", first.Pages[0]);
+        Assert.Contains("PE-113A", first.Pages[0]);
+        Assert.Contains("Habshan 5 / Unit 541", first.Pages[0]);
+        Assert.Contains("DOD-52618-H5-541-69-00-156 Rev 01 | 6.8", first.Pages[0]);
+        Assert.DoesNotContain("{{", string.Join("", first.Pages) + first.Header);
+        var itr = await app.WithDbAsync(db => db.AssetFormRecords.Where(r => r.AssetId == pump).Select(r => r.RecordNo).FirstAsync());
+        Assert.Matches(@"^ITR-541-ROT-\d{3}$", itr);
+        Assert.Contains(itr + "-01", first.Pages[0]);
+
+        // The next rotation takes -02; a reprint prints -02 again and counts nothing.
+        Assert.Contains(itr + "-02", (await GenerateRotationAsync(unitId, newRotation: true, (pump, null, null))).Pages[0]);
+        Assert.Contains(itr + "-02", (await GenerateRotationAsync(unitId, newRotation: false, (pump, null, null))).Pages[0]);
+        var runs = await app.WithDbAsync(db => db.AssetFormRuns.Where(r => r.AssetId == pump).OrderBy(r => r.Run).Select(r => r.RecordNo).ToListAsync());
+        Assert.Equal([itr + "-01", itr + "-02"], runs);
+        Assert.Equal(2, (await PrepareAsync(admin, unitId, "ShaftRotation", pump)).GetProperty("rows")[0].GetProperty("lastRun").GetInt32());
+
+        // The gate form of the same pump has its own Record No., of the Rotating discipline (RTM); the SR1 keeps its own.
+        var gate = await GenerateAsync(admin, unitId, "Mechanical", new { assetId = pump, recordNo = (string?)null, date = (string?)null, section = (string?)null, workPack = (string?)null });
+        Assert.Contains("Record No. ITR-541-RTM-", gate.Pages[0]);
+        Assert.Equal(itr, await app.WithDbAsync(db => db.AssetFormRecords.Where(r => r.AssetId == pump).Select(r => r.RecordNo).FirstAsync()));
+    }
+
+    [Fact]
+    public async Task Shaft_rotation_itr_typed_for_a_form_made_outside_the_app_is_kept_and_the_next_rotation_follows_it()
+    {
+        var unitId = await UnitAsync("Unit 31");
+        var pump = await CreateAsync(unitId, "Equipment", "Rotating", "31-P-901");
+        var other = await CreateAsync(unitId, "Equipment", "Rotating", "31-P-902");
+
+        // Typed with its rotation: split into the ITR No. and the rotations done. Nothing printed, nothing counted.
+        var save = await admin.PostAsJsonAsync($"/api/units/{unitId}/gate-forms/save",
+            new { kind = "ShaftRotation", rows = new[] { new { assetId = pump, recordNo = "itr-31-rot-50-3", lastRun = (int?)null } } });
+        Assert.True(save.IsSuccessStatusCode, await save.Content.ReadAsStringAsync());
+        var record = await app.WithDbAsync(db => db.AssetFormRecords.FirstAsync(r => r.AssetId == pump));
+        Assert.Equal(("ITR-031-ROT-050", 3), (record.RecordNo, record.LastRun));
+        Assert.Equal(0, await app.WithDbAsync(db => db.AssetFormRuns.CountAsync(r => r.AssetId == pump)));
+
+        var doc = await GenerateRotationAsync(unitId, newRotation: true, (pump, null, null), (other, null, null));
+        Assert.Contains("ITR-031-ROT-050-04", doc.Pages[0]);
+        Assert.Contains("Habshan 0 / Unit 31", doc.Pages[0]);
+        Assert.Contains("PE-113B", doc.Pages[0]);
+        // The counter moved up to the typed number.
+        Assert.Contains("ITR-031-ROT-051-01", doc.Pages[1]);
+
+        var taken = await admin.PostAsJsonAsync($"/api/units/{unitId}/gate-forms/save",
+            new { kind = "ShaftRotation", rows = new[] { new { assetId = other, recordNo = "ITR-031-ROT-050", lastRun = (int?)null } } });
+        Assert.Contains("already used by 31-P-901", await ErrorAsync(taken));
+    }
+
+    [Fact]
+    public async Task Shaft_rotation_itr_follows_the_disciplines_ticked_and_the_project_number_of_the_plant()
+    {
+        var unitId = await UnitAsync("Unit 32");
+        var pump = await CreateAsync(unitId, "Equipment", "Rotating", "32-P-901");
+        var plantId = await app.WithDbAsync(db => db.Units.Where(u => u.Id == unitId).Select(u => u.PlantId).FirstAsync());
+        var rotating = await app.WithDbAsync(db => db.Disciplines.Where(d => d.Name == "Rotating").Select(d => d.Id).FirstAsync());
+        var piping = await app.WithDbAsync(db => db.Disciplines.Where(d => d.Name == "Piping").Select(d => d.Id).FirstAsync());
+
+        Assert.Contains("Only equipment", await ErrorAsync(await admin.PutAsJsonAsync($"/api/gate-forms/record-numbers/disciplines/{piping}", new { code = "PIP", hasShaftRotation = true })));
+        try
+        {
+            (await admin.PutAsJsonAsync($"/api/gate-forms/record-numbers/disciplines/{rotating}", new { code = "RTM", hasShaftRotation = false })).EnsureSuccessStatusCode();
+            Assert.Equal(0, (await PrepareAsync(admin, unitId, "ShaftRotation", pump)).GetProperty("rows").GetArrayLength());
+        }
+        finally
+        {
+            (await admin.PutAsJsonAsync($"/api/gate-forms/record-numbers/disciplines/{rotating}", new { code = "RTM", hasShaftRotation = true })).EnsureSuccessStatusCode();
+        }
+
+        (await admin.PutAsJsonAsync($"/api/gate-forms/plants/{plantId}", new { projectNo = "PE-999" })).EnsureSuccessStatusCode();
+        try
+        {
+            Assert.Equal("PE-999", (await PrepareAsync(admin, unitId, "ShaftRotation", pump)).GetProperty("projectNo").GetString());
+        }
+        finally
+        {
+            (await admin.PutAsJsonAsync($"/api/gate-forms/plants/{plantId}", new { projectNo = "PE-113B" })).EnsureSuccessStatusCode();
+        }
+
+        var settings = await admin.GetFromJsonAsync<JsonElement>("/api/gate-forms/record-numbers");
+        Assert.Equal("ROT", settings.GetProperty("shaftRotationCode").GetString());
+    }
+
+    [Fact]
+    public void Run_numbers_are_two_digits_after_the_itr_no()
+    {
+        Assert.Equal("ITR-541-ROT-001-02", RecordNoFormat.WithRun("ITR-541-ROT-001", 2));
+        Assert.True(RecordNoFormat.TryParseRun("ITR-541-ROT-1-12", out var recordNo, out var run));
+        Assert.Equal(("ITR-541-ROT-001", 12), (recordNo, run));
+        Assert.False(RecordNoFormat.TryParseRun("ITR-541-ROT-001", out _, out _));
+        Assert.False(RecordNoFormat.TryParseRun("REC-7-2", out _, out _));
+    }
+
+    private async Task<Doc> GenerateRotationAsync(int unitId, bool newRotation, params (Guid AssetId, string? RecordNo, int? LastRun)[] rows)
+    {
+        var response = await admin.PostAsJsonAsync($"/api/units/{unitId}/gate-forms/generate",
+            new { kind = "ShaftRotation", newRotation, rows = rows.Select(r => new { assetId = r.AssetId, recordNo = r.RecordNo, lastRun = r.LastRun }) });
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+        return await ReadAsync(await response.Content.ReadAsByteArrayAsync());
+    }
+
     // ------------------------------------------------------------------ helpers
 
     private sealed record Doc(string Header, List<string> Pages);
@@ -475,7 +604,17 @@ public sealed class GateFormTests : IClassFixture<TestApp>
 
     private async Task<Guid> CreateAsync(int unitId, string type, string discipline, string tag, string? pid = null, bool withDescription = true)
     {
-        var disciplineId = await app.WithDbAsync(db => db.Disciplines.Where(d => d.Name == discipline).Select(d => d.Id).FirstAsync());
+        // Disciplines seeded without an Equipment ID prefix get one, as an admin does before loading their equipment.
+        var disciplineId = await app.WithDbAsync(async db =>
+        {
+            var d = await db.Disciplines.FirstAsync(x => x.Name == discipline);
+            if (d.Prefix is null)
+            {
+                d.Prefix = string.Concat(discipline.Where(char.IsUpper)).PadRight(2, 'X')[..2];
+                await db.SaveChangesAsync();
+            }
+            return d.Id;
+        });
         var created = await admin.PostAsJsonAsync("/api/assets", new { type, unitId, disciplineId, tag, description = withDescription ? "Item " + tag : null, pidNumber = pid });
         Assert.True(created.StatusCode == HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
         return (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();

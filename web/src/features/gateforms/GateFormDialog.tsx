@@ -7,18 +7,25 @@ import { Dialog } from "../../components/Dialog";
 import { TextInput } from "../../components/Field";
 import { useToast } from "../../components/Toast";
 
-type Editable = Pick<GateFormRow, "assetId" | "recordNo" | "date" | "section" | "workPack">;
+type Editable = Pick<GateFormRow, "assetId" | "recordNo" | "date" | "section" | "workPack" | "lastRun">;
 
 const titles: Record<GateFormKind, string> = {
   Mechanical: "Gate verification forms",
   Electrical: "Gate electrical verification forms",
+  ShaftRotation: "Shaft rotation ITR (Form SR1)",
 };
+
+/** ITR-541-ROT-001 and 2 → ITR-541-ROT-001-02 (server: RecordNoFormat.WithRun). */
+const withRun = (recordNo: string, run: number) => `${recordNo.trim()}-${String(run).padStart(2, "0")}`;
 
 /**
  * Word file of the printable section acceptance gate, one page per selected asset. Each row starts from what was saved
  * for the asset (or the tag / P&ID number / unit Unit ID); date and the other fields can be set for all at once or row by
  * row. Generating saves the values with the assets (roles that may edit), and an empty Record No. takes the next one of
  * its discipline and unit (ITR-541-STAT-001). "Save without printing" keeps Record Nos. typed for forms made outside the app.
+ *
+ * Shaft Rotation ITR: only the header is filled (date and checklist by hand). Each asset has its ITR No. (ITR-541-ROT-001) and
+ * the rotations printed; "New rotation" prints the next one (…-02 after …-01), "Reprint" the last one again.
  */
 export function GateFormDialog({ open, onClose, unitId, kind, assetIds }: { open: boolean; onClose: () => void; unitId: number; kind: GateFormKind; assetIds: string[] }) {
   const toast = useToast();
@@ -36,12 +43,17 @@ export function GateFormDialog({ open, onClose, unitId, kind, assetIds }: { open
   const [rows, setRows] = useState<Editable[]>([]);
   const [all, setAll] = useState({ date: "", workPack: "" });
   const [busy, setBusy] = useState(false);
+  const rotation = kind === "ShaftRotation";
+  const [newRotation, setNewRotation] = useState(true);
 
   useEffect(() => {
-    if (prepared.data) setRows(prepared.data.rows.map(({ assetId, recordNo, date, section, workPack }) => ({ assetId, recordNo, date, section, workPack })));
+    if (prepared.data) setRows(prepared.data.rows.map(({ assetId, recordNo, date, section, workPack, lastRun }) => ({ assetId, recordNo, date, section, workPack, lastRun })));
   }, [prepared.data]);
   useEffect(() => {
-    if (!open) setAll({ date: "", workPack: "" });
+    if (!open) {
+      setAll({ date: "", workPack: "" });
+      setNewRotation(true);
+    }
   }, [open]);
 
   const data = prepared.data;
@@ -53,7 +65,10 @@ export function GateFormDialog({ open, onClose, unitId, kind, assetIds }: { open
   const missing = [
     ...(has("SOURCE") && !data?.source ? ["source document"] : []),
     ...(has("DOCUMENTS_NO") && !data?.documentsNo ? ["documents number"] : []),
+    ...(has("PROJECT_NO") && !data?.projectNo ? ["project number"] : []),
   ].join(" and ");
+  /** The rotation printed for a row, as the server does it. */
+  const runOf = (r: Editable) => (newRotation || !r.lastRun ? (r.lastRun ?? 0) + 1 : r.lastRun);
 
   function update(i: number, patch: Partial<Editable>) {
     setRows((prev) => prev.map((r, k) => (k === i ? { ...r, ...patch } : r)));
@@ -65,6 +80,7 @@ export function GateFormDialog({ open, onClose, unitId, kind, assetIds }: { open
 
   const body = () => ({
     kind,
+    newRotation: rotation ? newRotation : undefined,
     rows: rows.map((r) => ({ ...r, recordNo: r.recordNo?.trim() || null, date: r.date || null, workPack: r.workPack || null })),
   });
   const done = () => {
@@ -76,7 +92,7 @@ export function GateFormDialog({ open, onClose, unitId, kind, assetIds }: { open
   async function generate() {
     if (!data) return;
     if (missing
-      && !window.confirm(`The ${missing} of this unit ${missing.includes(" and ") ? "are" : "is"} not set (Admin → Gate forms). The forms will be printed with ${missing.includes(" and ") ? "them" : "it"} left empty.\n\nGenerate anyway?`)) return;
+      && !window.confirm(`The ${missing} of this ${rotation ? "plant / unit" : "unit"} ${missing.includes(" and ") ? "are" : "is"} not set (Admin → Gate forms). The forms will be printed with ${missing.includes(" and ") ? "them" : "it"} left empty.\n\nGenerate anyway?`)) return;
     setBusy(true);
     try {
       const name = await download(`/api/units/${unitId}/gate-forms/generate`, body());
@@ -114,12 +130,19 @@ export function GateFormDialog({ open, onClose, unitId, kind, assetIds }: { open
             {!data.canSave && " Your role cannot save these values: they are used for this file only."}
           </p>
 
+          {rotation && (
+            <p className="text-muted">
+              Only the header is filled: tag, description, ITR No., project <span className="font-semibold text-ink">{data.projectNo ?? "—"}</span>,
+              location <span className="font-semibold text-ink">{data.location}</span> and DNV doc. <span className="font-semibold text-ink">{data.source ?? "—"}</span>.
+              Date, drawing, driver tag, data sheet and the checklist are written by hand.
+            </p>
+          )}
           {has("DOCUMENTS_NO") && data.documentsNo && (
             <p className="text-muted">Documents number of the unit: <span className="font-semibold text-ink">{data.documentsNo}</span> (Admin → Gate forms).</p>
           )}
           {missing && (
             <p className="rounded-md border border-ongoing/40 bg-ongoing/10 px-3 py-2 text-ongoing">
-              The {missing} of this unit {missing.includes(" and ") ? "are" : "is"} not set yet (Admin → Gate forms): {missing.includes(" and ") ? "they" : "it"} will be printed empty.
+              The {missing} of this {rotation ? "plant / unit" : "unit"} {missing.includes(" and ") ? "are" : "is"} not set yet (Admin → Gate forms): {missing.includes(" and ") ? "they" : "it"} will be printed empty.
             </p>
           )}
           {data.skipped.length > 0 && (
@@ -133,6 +156,56 @@ export function GateFormDialog({ open, onClose, unitId, kind, assetIds }: { open
 
           {rows.length === 0 ? (
             <p className="text-hold">None of the selected assets has this form.</p>
+          ) : rotation ? (
+            <>
+              <fieldset className="flex flex-wrap gap-x-6 gap-y-2 rounded-md bg-violet-soft/40 p-3">
+                <legend className="sr-only">What to print</legend>
+                <label className="flex items-center gap-2">
+                  <input type="radio" checked={newRotation} onChange={() => setNewRotation(true)} />
+                  <span><span className="font-semibold text-ink">New rotation</span> <span className="text-muted">— the next number of each tag (…-02 after …-01)</span></span>
+                </label>
+                <label className="flex items-center gap-2">
+                  <input type="radio" checked={!newRotation} onChange={() => setNewRotation(false)} />
+                  <span><span className="font-semibold text-ink">Reprint last rotation</span> <span className="text-muted">— the same number again, nothing counted</span></span>
+                </label>
+              </fieldset>
+
+              <div className="max-h-[55vh] overflow-auto rounded-md border border-line">
+                <table className="w-full min-w-[48rem] text-left text-sm">
+                  <thead className="sticky top-0 bg-panel text-muted">
+                    <tr>
+                      {["Equipment", "ITR No.", "Rotations done", "Prints"].map((h) => <th key={h} className="border-b border-line px-2 py-2 font-semibold">{h}</th>)}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rows.map((r, i) => {
+                      const a = info.get(r.assetId)!;
+                      const base = r.recordNo?.trim() || a.recordNoNext;
+                      return (
+                        <tr key={r.assetId} className="border-b border-line last:border-0 align-top">
+                          <td className="px-2 py-1.5">
+                            <span className="block font-semibold text-ink">{a.tag ?? a.code}</span>
+                            <span className="block max-w-56 truncate text-muted" title={a.description ?? undefined}>{a.description}</span>
+                          </td>
+                          <td className="px-2 py-1.5">
+                            <Cell value={r.recordNo} onChange={(v) => update(i, { recordNo: v })}
+                              placeholder={a.recordNoNext ? `Next: ${a.recordNoNext}` : data.canSave ? "Type it" : ""}
+                              title={a.recordNoNext ? "Left empty, the tag gets this ITR No. when printed. Type another one to use it instead." : "The shaft rotation ITR has no code (Admin → Gate forms): type it."} />
+                          </td>
+                          <td className="px-2 py-1.5">
+                            <input type="number" min={0} max={99} value={r.lastRun ?? 0}
+                              title="Rotations already printed or done on paper. Change it only for forms made outside the app."
+                              onChange={(e) => update(i, { lastRun: Math.max(0, Math.min(99, Number(e.target.value) || 0)) })}
+                              className="block min-h-9 w-20 rounded-md border border-line bg-panel px-2 text-[14px] text-text focus:border-violet focus:outline-none" />
+                          </td>
+                          <td className="px-2 py-2 font-semibold text-ink">{base ? withRun(base, runOf(r)) : <span className="font-normal text-muted">— (blank line)</span>}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </>
           ) : (
             <>
               <div className="flex flex-wrap items-end gap-3 rounded-md bg-violet-soft/40 p-3">
@@ -184,7 +257,9 @@ export function GateFormDialog({ open, onClose, unitId, kind, assetIds }: { open
             <Button variant="secondary" onClick={onClose}>Cancel</Button>
             {data.canSave && (
               <Button variant="secondary" disabled={busy || rows.length === 0} onClick={saveOnly}
-                title="Keep the values typed (e.g. the Record No. of a form made outside the app) without printing. Empty Record Nos. stay empty.">
+                title={rotation
+                  ? "Keep the ITR No. and the rotations done typed for forms made outside the app, without printing. Nothing is counted."
+                  : "Keep the values typed (e.g. the Record No. of a form made outside the app) without printing. Empty Record Nos. stay empty."}>
                 Save without printing
               </Button>
             )}

@@ -7,8 +7,21 @@ public class Plant
 
     /// <summary>Simpro tbl_locationBreakdown.id of this plant.</summary>
     public Guid? SimproLocationId { get; set; }
+
+    /// <summary>
+    /// Project number printed on the forms of the plant's equipment (Shaft Rotation ITR), e.g. PE-113A for Habshan 5 and
+    /// PE-113B for Habshan 0. Empty = printed blank. Admin → Gate forms.
+    /// </summary>
+    public string? ProjectNo { get; set; }
+
     public bool IsActive { get; set; } = true;
     public List<Unit> Units { get; set; } = [];
+}
+
+public static class PlantNames
+{
+    /// <summary>The plant as printed on the forms: "Habshan - 0" → "Habshan 0".</summary>
+    public static string Printed(string name) => string.Join(" ", name.Split([' ', '-'], StringSplitOptions.RemoveEmptyEntries));
 }
 
 public class Unit

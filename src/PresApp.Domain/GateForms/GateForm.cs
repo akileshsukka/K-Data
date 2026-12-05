@@ -6,13 +6,15 @@ using PresApp.Domain.Common;
 namespace PresApp.Domain.GateForms;
 
 /// <summary>
-/// Printable section acceptance gate form (Word): <see cref="Mechanical"/> (G1–G8, Equipment and Pipeline registers) or
-/// <see cref="Electrical"/> (E1–E8, electrical motors of the E&amp;I register).
+/// Printable form (Word): the section acceptance gate forms <see cref="Mechanical"/> (G1–G8, Equipment and Pipeline registers)
+/// and <see cref="Electrical"/> (E1–E8, electrical motors of the E&amp;I register), and the <see cref="ShaftRotation"/> ITR
+/// (Form SR1) of the equipment whose discipline has it (Rotating, Package Mechanical).
 /// </summary>
 public enum GateFormKind
 {
     Mechanical = 1,
-    Electrical = 2
+    Electrical = 2,
+    ShaftRotation = 3
 }
 
 /// <summary>
@@ -81,6 +83,41 @@ public class GateFormEntry : AuditableEntity, IFieldAudited
 }
 
 /// <summary>
+/// The record of one form of an asset, for the forms kept apart from the gate form (<see cref="GateFormEntry"/>): today the
+/// Shaft Rotation ITR. Its ITR No. (ITR-541-ROT-001) is the asset's own for that form, so a rotating asset keeps both its gate
+/// form Record No. (RTM) and its SR1 number (ROT). The SR1 is filled again at every rotation: each one prints the ITR No. with
+/// the rotation number after it (ITR-541-ROT-001-01, -02…).
+/// </summary>
+public class AssetFormRecord : AuditableEntity, IFieldAudited
+{
+    public Guid AssetId { get; set; }
+    public Asset Asset { get; set; } = null!;
+    public GateFormKind Kind { get; set; }
+
+    /// <summary>ITR No. without the rotation, e.g. ITR-541-ROT-001. Empty = not given yet.</summary>
+    public string? RecordNo { get; set; }
+
+    /// <summary>Last rotation printed (or typed for forms made outside the app); 0 = none yet.</summary>
+    public int LastRun { get; set; }
+
+    Guid? IFieldAudited.AuditAssetId => AssetId;
+}
+
+/// <summary>A rotation printed from the app: which number it took, when and by whom.</summary>
+public class AssetFormRun
+{
+    public long Id { get; set; }
+    public Guid AssetId { get; set; }
+    public GateFormKind Kind { get; set; }
+    public int Run { get; set; }
+
+    /// <summary>The number printed, e.g. ITR-541-ROT-001-02.</summary>
+    public string? RecordNo { get; set; }
+    public DateTime PrintedAtUtc { get; set; }
+    public string PrintedBy { get; set; } = "";
+}
+
+/// <summary>
 /// Last Record No. number used per discipline code and unit, for Record Nos. like ITR-541-STAT-001. Each (code, unit) pair
 /// counts independently. A number typed by hand above it moves it up, so the next automatic one follows it.
 /// </summary>
@@ -121,6 +158,29 @@ public static class RecordNoFormat
             unitNumber = number = 0;
             return false;
         }
+        return true;
+    }
+
+    /// <summary>The number printed for one rotation: ITR-541-ROT-001 and 2 → ITR-541-ROT-001-02.</summary>
+    public static string WithRun(string recordNo, int run) => $"{recordNo.Trim()}-{run:00}";
+
+    /// <summary>
+    /// Splits a number typed with its rotation (ITR-541-ROT-001-02) into the ITR No. and the rotation. Only a number of the
+    /// ITR pattern followed by one more part of digits is split.
+    /// </summary>
+    public static bool TryParseRun(string? value, out string recordNo, out int run)
+    {
+        recordNo = "";
+        run = 0;
+        var s = value?.Trim();
+        var dash = s?.LastIndexOf('-') ?? -1;
+        if (s is null || dash <= 0) return false;
+        if (!int.TryParse(s[(dash + 1)..], NumberStyles.None, CultureInfo.InvariantCulture, out run) || run <= 0 || !TryParse(s[..dash], out var code, out var unit, out var number))
+        {
+            run = 0;
+            return false;
+        }
+        recordNo = Build(code, unit, number);
         return true;
     }
 
