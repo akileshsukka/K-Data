@@ -22,7 +22,10 @@ export function useAssetHistory(id: string) {
   return useQuery({ queryKey: ["asset", id, "history"], queryFn: ({ signal }) => api<HistoryEntry[]>(`/api/assets/${id}/history`, { signal }) });
 }
 
-/** Any change to an asset refreshes its profile, history and the registers that list it. */
+/**
+ * Any change to an asset refreshes its profile, history, the registers that list it and the unit figures that count it
+ * (Preserved, documentation pending, the register opened from a figure, the daily report).
+ */
 function useAssetMutation<TBody, TResult>(id: string, run: (body: TBody) => Promise<TResult>, pick: (r: TResult) => AssetProfile) {
   const client = useQueryClient();
   return useMutation({
@@ -34,6 +37,9 @@ function useAssetMutation<TBody, TResult>(id: string, run: (body: TBody) => Prom
       client.invalidateQueries({ queryKey: ["asset", id, "effective-on"] });
       client.invalidateQueries({ queryKey: ["register"] });
       client.invalidateQueries({ queryKey: ["unit-summary"] });
+      client.invalidateQueries({ queryKey: ["dashboard"] });
+      client.invalidateQueries({ queryKey: ["dashboard-card"] });
+      client.invalidateQueries({ queryKey: ["daily-report"] });
     },
   });
 }

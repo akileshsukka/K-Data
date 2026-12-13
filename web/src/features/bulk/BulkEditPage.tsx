@@ -149,6 +149,7 @@ export function BulkEditPage() {
         client.invalidateQueries({ queryKey: ["asset"] });
         client.invalidateQueries({ queryKey: ["unit-summary"] });
         client.invalidateQueries({ queryKey: ["dashboard"] });
+        client.invalidateQueries({ queryKey: ["dashboard-card"] });
         client.invalidateQueries({ queryKey: ["categories"] });
         client.invalidateQueries({ queryKey: ["daily-report"] });
         setPreview(null);

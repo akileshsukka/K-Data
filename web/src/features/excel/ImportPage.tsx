@@ -32,6 +32,8 @@ export function ImportPage() {
       queryClient.setQueryData(["import", id], d);
       queryClient.invalidateQueries({ queryKey: ["excel"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      queryClient.invalidateQueries({ queryKey: ["dashboard-card"] });
+      queryClient.invalidateQueries({ queryKey: ["daily-report"] });
       queryClient.invalidateQueries({ queryKey: ["register"] });
       queryClient.invalidateQueries({ queryKey: ["issues"] });
       queryClient.invalidateQueries({ queryKey: ["monitoring"] });
