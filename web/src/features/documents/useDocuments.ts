@@ -20,6 +20,7 @@ function refresh(client: QueryClient) {
   client.invalidateQueries({ queryKey: ["asset"] });
   client.invalidateQueries({ queryKey: ["register"] });
   client.invalidateQueries({ queryKey: ["unit-summary"] });
+  client.invalidateQueries({ queryKey: ["dashboard"] });   // documentation pending
 }
 
 export interface UploadInput {

@@ -753,13 +753,21 @@ public sealed class AssetEditor(PresAppDbContext db, AssetQueries queries, Audit
 
     // ------------------------------------------------------------------ helpers
 
-    /// <summary>Every Completed gate gets a documentation row (Pending until the paperwork arrives).</summary>
+    /// <summary>
+    /// Documentation follows the gates: every Completed gate gets a documentation row (Pending until the paperwork arrives),
+    /// and a gate taken back from Completed (Ongoing, Hold, empty…) stops asking for it: its Pending row goes. A Received or
+    /// N/A row stays (the paperwork exists or was waived); documents are linked by asset and gate, not to the row.
+    /// </summary>
     internal static void EnsureDocumentRows(Asset asset)
     {
         for (var g = 1; g <= 8; g++)
         {
-            if (!AssetPreservation.IsCompleted(asset.Preservation!.GetGateStatus(g)) || asset.GateDocuments.Any(d => d.Gate == g)) continue;
-            asset.GateDocuments.Add(new GateDocumentation { AssetId = asset.Id, Gate = g, Status = DocumentationStatus.Pending });
+            var completed = AssetPreservation.IsCompleted(asset.Preservation!.GetGateStatus(g));
+            var row = asset.GateDocuments.FirstOrDefault(d => d.Gate == g);
+            if (completed && row is null)
+                asset.GateDocuments.Add(new GateDocumentation { AssetId = asset.Id, Gate = g, Status = DocumentationStatus.Pending });
+            else if (!completed && row is { Status: DocumentationStatus.Pending })
+                asset.GateDocuments.Remove(row);
         }
     }
 
