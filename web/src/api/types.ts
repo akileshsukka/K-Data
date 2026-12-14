@@ -596,8 +596,8 @@ export interface ActivityRow {
 export interface DisciplineRow {
   discipline: string;
   total: number;
-  /** Completed count of each activity, in the order of Dashboard.activities. */
-  done: number[];
+  /** Completed count of each activity, in the order of Dashboard.activities; null = a step this discipline does not have. */
+  done: (number | null)[];
   euPreserved: number;
   progressPct: number;
 }

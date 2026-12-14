@@ -183,7 +183,103 @@ public sealed class InstrumentationStepsTests : IClassFixture<TestApp>
         Assert.Equal(1L, app.Simpro.Header(id, "flangeStatusId"));
     }
 
+    [Fact]
+    public async Task The_dashboard_and_the_daily_report_count_an_instrument_as_preserved_only_with_its_ten_steps()
+    {
+        var unitId = await UnitIdAsync(32);
+        var closed = await CreateAsync(32, "32-PT-2001", "ElectricalInstrument", "Instrumentation");
+        var eight = await CreateAsync(32, "32-PT-2002", "ElectricalInstrument", "Instrumentation");
+        var motor = await CreateAsync(32, "32-EM-2001", "ElectricalInstrument", "Electrical");
+        var before = await DashboardAsync(unitId, "instrumentation");
+        await PatchAsync(closed, Enumerable.Range(1, 10).Select(g => ($"G{g}Status", (string?)null, g == 9 ? "Not Applicable" : "Completed")));
+        await PatchAsync(eight, Enumerable.Range(1, 8).Select(g => ($"G{g}Status", (string?)null, "Completed")));
+        await PatchAsync(motor, Enumerable.Range(1, 7).Select(g => ($"G{g}Status", (string?)null, "Completed")));
+
+        var instruments = await DashboardAsync(unitId, "instrumentation");
+        Assert.Equal(before.GetProperty("preserved").GetInt32() + 1, instruments.GetProperty("preserved").GetInt32());
+        var card = await admin.GetFromJsonAsync<JsonElement>($"/api/units/{unitId}/dashboard/cards/ei-preserved?part=instrumentation");
+        var ids = card.GetProperty("assetIds").EnumerateArray().Select(x => x.GetGuid()).ToList();
+        Assert.Contains(closed, ids);
+        Assert.DoesNotContain(eight, ids);
+        var steps = instruments.GetProperty("activities").EnumerateArray().ToList();
+        Assert.Equal(11, steps.Count);
+        Assert.Equal("E9 - Functional testing completed", steps[9].GetProperty("label").GetString());
+        Assert.Equal(11, instruments.GetProperty("disciplines")[0].GetProperty("done").GetArrayLength());
+
+        // The electrical items keep their 8 steps, and E1–E7 are enough.
+        var electrical = await DashboardAsync(unitId, "electrical");
+        Assert.Equal(9, electrical.GetProperty("activities").GetArrayLength());
+        Assert.Equal("E1 - Tag & Nameplate Check", electrical.GetProperty("activities")[1].GetProperty("label").GetString());
+        var motors = await admin.GetFromJsonAsync<JsonElement>($"/api/units/{unitId}/dashboard/cards/ei-preserved?part=electrical");
+        Assert.Contains(motor, motors.GetProperty("assetIds").EnumerateArray().Select(x => x.GetGuid()));
+
+        // Both together: E9 and E10 count the instruments only, and the electrical row does not have them.
+        var all = await DashboardAsync(unitId, null);
+        var tags = instruments.GetProperty("totalTags").GetInt32();
+        Assert.Equal(tags + electrical.GetProperty("totalTags").GetInt32(), all.GetProperty("activities")[8].GetProperty("total").GetInt32());
+        Assert.Equal(tags, all.GetProperty("activities")[10].GetProperty("total").GetInt32());
+        var row = all.GetProperty("disciplines").EnumerateArray().Single(d => d.GetProperty("discipline").GetString() == "Electrical");
+        Assert.Equal(JsonValueKind.Null, row.GetProperty("done")[9].ValueKind);
+
+        // Daily report (when the unit counts its instruments): the same rule, and its work is done today.
+        var settings = await admin.PutAsJsonAsync($"/api/units/{unitId}/ei-settings", new { electricalWeight = 60, instrumentationInReport = true });
+        Assert.True(settings.IsSuccessStatusCode, await settings.Content.ReadAsStringAsync());
+        var today = PresApp.Domain.Rules.SiteClock.Today(TimeProvider.System);
+        var report = await admin.GetFromJsonAsync<JsonElement>($"/api/reports/daily?date={today:yyyy-MM-dd}&unitId={unitId}");
+        var reported = report.GetProperty("units")[0].GetProperty("disciplines").EnumerateArray().Single(d => d.GetProperty("discipline").GetString() == "Instrumentation");
+        Assert.Equal(instruments.GetProperty("preserved").GetInt32(), reported.GetProperty("preserved").GetInt32());
+    }
+
+    [Fact]
+    public async Task The_unit_excel_with_e9_and_e10_is_exported_and_read_back_and_refuses_them_on_a_motor()
+    {
+        var unitId = await UnitIdAsync(42);
+        var template = await System.IO.File.ReadAllBytesAsync(Path.Combine(AppContext.BaseDirectory, "Support", "Template_Unit_42_v7.xlsx"));
+        var upload = await admin.PutAsync($"/api/excel-templates/{unitId}", Xlsx(template));
+        Assert.True(upload.IsSuccessStatusCode, await upload.Content.ReadAsStringAsync());
+        var instrument = await CreateAsync(42, "42-PT-2001", "ElectricalInstrument", "Instrumentation");
+        var motor = await CreateAsync(42, "42-EM-2001", "ElectricalInstrument", "Electrical");
+        await PatchAsync(instrument, Enumerable.Range(1, 9).Select(g => ($"G{g}Status", (string?)null, "Completed")));
+
+        var file = await admin.GetByteArrayAsync($"/api/units/{unitId}/excel/export");
+        var edited = TestWorkbooks.Edit(file, wb =>
+        {
+            var rows = wb.Worksheets.SelectMany(w => w.Tables).First(t => t.Name == "EIList").DataRange.Rows().ToList();
+            var i = rows.First(r => r.Field("EQUIP NO").GetString() == "42-PT-2001");
+            Assert.Equal("Completed", i.Field("E9-Status").GetString());
+            Assert.Equal("", i.Field("E10-Status").GetString());
+            i.Field("E10-Status").SetValue("Completed");
+            rows.First(r => r.Field("EQUIP NO").GetString() == "42-EM-2001").Field("E9-Status").SetValue("Completed");
+        });
+        var preview = await admin.PostAsync($"/api/units/{unitId}/excel/import", Xlsx(edited));
+        Assert.True(preview.IsSuccessStatusCode, await preview.Content.ReadAsStringAsync());
+        var run = (await preview.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("run").GetProperty("id").GetInt64();
+        var applied = await admin.PostAsync($"/api/imports/{run}/apply", null);
+        Assert.True(applied.IsSuccessStatusCode, await applied.Content.ReadAsStringAsync());
+        var changes = (await applied.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("changes").EnumerateArray()
+            .Select(c => (c.GetProperty("assetTag").GetString(), c.GetProperty("field").GetString(), c.GetProperty("outcome").GetString())).ToList();
+        Assert.Contains(("42-PT-2001", "G10Status", "Applied"), changes);
+        Assert.Contains(("42-EM-2001", "G9Status", "Invalid"), changes);
+
+        var p = await PreservationAsync(instrument);
+        Assert.Equal("Completed", p.G10Status);
+        Assert.NotNull(p.PreservationDate);
+        Assert.Null((await PreservationAsync(motor)).G9Status);
+    }
+
     // ------------------------------------------------------------------ helpers
+
+    private Task<int> UnitIdAsync(int number) => app.WithDbAsync(db => db.Units.Where(u => u.Number == number).Select(u => u.Id).FirstAsync());
+
+    private Task<JsonElement> DashboardAsync(int unitId, string? part) =>
+        admin.GetFromJsonAsync<JsonElement>($"/api/units/{unitId}/dashboard?scope=ei{(part is null ? "" : $"&part={part}")}");
+
+    private static MultipartFormDataContent Xlsx(byte[] bytes)
+    {
+        var file = new ByteArrayContent(bytes);
+        file.Headers.ContentType = new("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        return new MultipartFormDataContent { { file, "file", "unit.xlsx" } };
+    }
 
     private Task<int> DisciplineIdAsync(string name) => app.WithDbAsync(db => db.Disciplines.Where(d => d.Name == name).Select(d => d.Id).FirstAsync());
 

@@ -246,6 +246,7 @@ public sealed partial class ExcelImportService(PresAppDbContext db, AuditContext
                 var current = FieldValues.Read(field, asset);
                 if (!asset.IsActive) { changes.Add(Change(field.Key, ImportOutcome.Rejected, "Inactive equipment: it cannot be edited.", baseValue, excelClean, current)); continue; }
 
+                if (GateSteps.Refusal(field.Gate, GateSteps.Of(asset)) is { } noGate) { changes.Add(Change(field.Key, ImportOutcome.Invalid, noGate, baseValue, excelClean, current)); continue; }
                 var error = FieldValues.Prepare(field, asset.Type, excel, options, out var value);
                 if (error is not null) { changes.Add(Change(field.Key, ImportOutcome.Invalid, error, baseValue, excelClean, current)); continue; }
                 var newText = FieldValues.Format(value);
