@@ -68,7 +68,7 @@ public sealed partial class AssetSplit(PresAppDbContext db, AssetQueries queries
         return new SplitPreview(
             asset.Id, asset.Code, asset.Tag, asset.ClientTag, asset.Description, asset.Unit.Name, asset.Type.ToString(), asset.SimproFlangeId is not null,
             FieldValues.CurrentGateText(p.CurrentGate), SuggestTags(asset.Tag),
-            Enumerable.Range(1, 8).Select(g => new SplitGateDto(g, p.GetGateStatus(g), GateComments(p, g))).ToList(),
+            Enumerable.Range(1, GateSteps.Of(asset)).Select(g => new SplitGateDto(g, p.GetGateStatus(g), p.GetGateComments(g))).ToList(),
             AssetEditor.OptionsFor(statusField, options, asset.Type),
             readings.Select(r => new SplitReadingDto(r.Id, r.MeasurementType.Label, r.Value, r.MeasurementType.UnitOfMeasure, r.MeasuredAtUtc, r.RecordedBy, r.Note)).ToList(),
             documents, asset.GateDocuments.Count, asset.FieldValues.Count, asset.GroupMemberships.Count, asset.ElectricalTest?.Required == true,
@@ -106,13 +106,14 @@ public sealed partial class AssetSplit(PresAppDbContext db, AssetQueries queries
             .Select(a => new { a.Tag, a.Code }).ToListAsync(ct);
         if (taken.Count > 0) throw ApiProblem.Conflict($"{taken[0].Tag} is already the tag of {taken[0].Code} in {asset.Unit.Name}.");
 
-        // Gates: every part sends its 8 gates; values are checked as on the asset page.
+        // Gates: every part sends all its gates; values are checked as on the asset page.
         var options = await AssetEditor.LoadActiveOptionsAsync(db, ct);
+        var steps = GateSteps.Of(asset);
         var gates = new List<(string? Status, string? Comments)[]>();
         foreach (var (part, i) in parts.Select((x, i) => (x, i)))
         {
-            var row = new (string? Status, string? Comments)[8];
-            for (var g = 1; g <= 8; g++)
+            var row = new (string? Status, string? Comments)[steps];
+            for (var g = 1; g <= steps; g++)
             {
                 var sent = part.Gates?.FirstOrDefault(x => x.Gate == g) ?? throw ApiProblem.Invalid($"{tags[i]}: gate {g} is missing.");
                 row[g - 1] = (Prepare($"G{g}Status", sent.Status, asset.Type, options, tags[i]!), Prepare($"G{g}Comments", sent.Comments, asset.Type, options, tags[i]!));
@@ -178,17 +179,17 @@ public sealed partial class AssetSplit(PresAppDbContext db, AssetQueries queries
         {
             var pp = a.Preservation!;
             var changed = false;
-            for (var g = 1; g <= 8; g++)
+            for (var g = 1; g <= steps; g++)
             {
                 var (status, comments) = gates[i][g - 1];
                 changed |= !string.Equals(pp.GetGateStatus(g), status, StringComparison.Ordinal);
                 pp.SetGateStatus(g, status);
-                SetGateComments(pp, g, comments);
+                pp.SetGateComments(g, comments);
             }
             if (!changed) continue;
-            var outcome = PreservationRules.Apply(pp, gateStatusChanged: true, fieldActionHappened: false, today, n2Blanket: a.Type != AssetType.ElectricalInstrument);
+            var outcome = PreservationRules.Apply(pp, steps, gateStatusChanged: true, fieldActionHappened: false, today, n2Blanket: a.Type != AssetType.ElectricalInstrument);
             if (outcome.ProposedCurrentGate is { } next) pp.CurrentGate = next;
-            AssetEditor.EnsureDocumentRows(a);
+            AssetEditor.EnsureDocumentRows(a, steps);
         }
 
         // Readings: moved to their part, or copied to every other part (marked as copied). Never edited otherwise.
@@ -279,29 +280,6 @@ public sealed partial class AssetSplit(PresAppDbContext db, AssetQueries queries
         var error = FieldValues.Prepare(field, type, raw, options, out var value);
         if (error is not null) throw ApiProblem.Invalid($"{tag}, {field.Label}: {error}");
         return FieldValues.Format(value);
-    }
-
-    private static string? GateComments(AssetPreservation p, int gate) => gate switch
-    {
-        1 => p.G1Comments, 2 => p.G2Comments, 3 => p.G3Comments, 4 => p.G4Comments,
-        5 => p.G5Comments, 6 => p.G6Comments, 7 => p.G7Comments, 8 => p.G8Comments,
-        _ => throw new ArgumentOutOfRangeException(nameof(gate)),
-    };
-
-    private static void SetGateComments(AssetPreservation p, int gate, string? value)
-    {
-        switch (gate)
-        {
-            case 1: p.G1Comments = value; break;
-            case 2: p.G2Comments = value; break;
-            case 3: p.G3Comments = value; break;
-            case 4: p.G4Comments = value; break;
-            case 5: p.G5Comments = value; break;
-            case 6: p.G6Comments = value; break;
-            case 7: p.G7Comments = value; break;
-            case 8: p.G8Comments = value; break;
-            default: throw new ArgumentOutOfRangeException(nameof(gate));
-        }
     }
 
     private static string Truncate(string s, int max) => s.Length <= max ? s : s[..max];

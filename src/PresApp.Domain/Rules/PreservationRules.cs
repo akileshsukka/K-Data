@@ -14,7 +14,7 @@ public sealed record GateMove(CurrentGate From, CurrentGate To, string Reason);
 /// <item>Current Gate = highest Completed gate, proposed to the user, never overriding Removed from Site.</item>
 /// <item>Asset Availability = Removed from Site → Current Gate = Removed from Site (applied, even with completed gates).
 /// Asset Availability changed away from Removed from Site → Current Gate = highest Completed gate, or New when none is.</item>
-/// <item>Preservation Date = first day all 8 gates are Completed or Not Applicable with at least one Completed.</item>
+/// <item>Preservation Date = first day all the gates of the asset (8, or 10: <see cref="GateSteps"/>) are Completed or Not Applicable with at least one Completed.</item>
 /// <item>N2 Blanketed Date = first day G4 is Completed.</item>
 /// <item>Last Field Action Date: set when empty, otherwise proposed when it would move forward.</item>
 /// </list>
@@ -58,10 +58,11 @@ public static class PreservationRules
 
     /// <summary>
     /// Applies the automatic milestones and the Asset Availability rule, and returns what needs the user's approval.
+    /// <paramref name="steps"/>: gates the asset has (<see cref="GateSteps.Of"/>).
     /// <paramref name="availabilityBefore"/> is the Asset Availability before this change (only read when it changed).
     /// <paramref name="n2Blanket"/> is false for Electrical &amp; Instrumentation items: their step 4 (E4) is not an N2 blanket.
     /// </summary>
-    public static DerivedOutcome Apply(AssetPreservation p, bool gateStatusChanged, bool fieldActionHappened, DateOnly today,
+    public static DerivedOutcome Apply(AssetPreservation p, int steps, bool gateStatusChanged, bool fieldActionHappened, DateOnly today,
         bool availabilityChanged = false, string? availabilityBefore = null, bool n2Blanket = true)
     {
         // Asset Availability first: a removed asset goes to Removed from Site; one that comes back follows its gates.
@@ -76,7 +77,7 @@ public static class PreservationRules
         CurrentGate? proposedGate = null;
         if (gateStatusChanged)
         {
-            if (p.PreservationDate is null && AllGatesClosed(p)) p.PreservationDate = today;
+            if (p.PreservationDate is null && AllGatesClosed(p, steps)) p.PreservationDate = today;
             if (n2Blanket && p.N2BlanketedDate is null && AssetPreservation.IsCompleted(p.G4Status)) p.N2BlanketedDate = today;
 
             var suggested = SuggestedCurrentGate(p);
@@ -93,10 +94,10 @@ public static class PreservationRules
         return new DerivedOutcome(proposedGate, proposedDate, move);
     }
 
-    public static bool AllGatesClosed(AssetPreservation p)
+    public static bool AllGatesClosed(AssetPreservation p, int steps)
     {
         var anyCompleted = false;
-        for (var g = 1; g <= 8; g++)
+        for (var g = 1; g <= steps; g++)
         {
             var s = p.GetGateStatus(g);
             if (AssetPreservation.IsCompleted(s)) anyCompleted = true;

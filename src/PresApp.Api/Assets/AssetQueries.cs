@@ -103,7 +103,8 @@ public sealed class AssetQueries(PresAppDbContext db, IHttpContextAccessor http)
     internal static AssetProfile ToProfile(Asset a, bool showLineCheck = false)
     {
         var p = a.Preservation ?? new AssetPreservation();
-        var values = PreservationFields.All.Where(f => f.OnlyFor is null || f.OnlyFor == a.Type).ToDictionary(f => f.Key, f => FieldValues.Read(f, a));
+        var steps = GateSteps.Of(a);
+        var values = PreservationFields.All.Where(f => (f.OnlyFor is null || f.OnlyFor == a.Type) && GateSteps.Refusal(f.Gate, steps) is null).ToDictionary(f => f.Key, f => FieldValues.Read(f, a));
         var updated = p.UpdatedAtUtc > a.UpdatedAtUtc ? (p.UpdatedBy, p.UpdatedAtUtc) : (a.UpdatedBy, a.UpdatedAtUtc);
         return new AssetProfile(
             a.Id, a.Code, a.Type.ToString(), new NamedRef(a.Discipline.Id, a.Discipline.Name),

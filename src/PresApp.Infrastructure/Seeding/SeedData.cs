@@ -106,6 +106,12 @@ internal static class SeedData
         ["Habshan - 5"] = "PE-113A",
     };
 
+    /// <summary>
+    /// Units whose instruments have the 10 steps of Form Y3, set when the unit is created. Existing databases get them from
+    /// migration Phase27InstrumentationSteps.
+    /// </summary>
+    public static readonly int[] InstrumentationItrUnits = [31, 32, 41, 42];
+
     /// <summary>Plants and units with their Simpro tbl_locationBreakdown ids (schema export 24-Oct-2026).</summary>
     public static readonly (string Plant, Guid PlantId, (string Unit, int Number, Guid Id)[] Units)[] Plants =
     [

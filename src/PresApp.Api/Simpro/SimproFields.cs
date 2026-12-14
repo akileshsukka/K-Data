@@ -95,6 +95,11 @@ public static class SimproFields
 
     public static readonly IReadOnlyDictionary<string, SimproField> ByKey = All.ToDictionary(f => f.Key);
 
+    /// <summary>Current Gate, the status or the comments of a gate (G1–G8).</summary>
+    public static bool IsGate(SimproField f) => f.Type == SimproType.Gate || GateFieldKeys.Contains(f.Key);
+
+    private static readonly HashSet<string> GateFieldKeys = [.. Enumerable.Range(1, 8).SelectMany(g => new[] { $"G{g}S", $"G{g}C" })];
+
     public static IEnumerable<SimproField> Headers => All.Where(f => f.Kind == SimproKind.Header);
     public static IEnumerable<SimproField> Customs => All.Where(f => f.Kind == SimproKind.Custom);
 

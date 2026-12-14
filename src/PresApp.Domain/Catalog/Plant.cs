@@ -38,5 +38,11 @@ public class Unit
 
     /// <summary>Simpro tbl_locationBreakdown.id of this unit.</summary>
     public Guid? SimproLocationId { get; set; }
+
+    /// <summary>
+    /// The client accepts the instruments of this unit with Form Y3: they have 10 steps instead of 8
+    /// (see <see cref="Assets.GateSteps"/>). Units 31, 32, 41 and 42.
+    /// </summary>
+    public bool HasInstrumentationItr { get; set; }
     public bool IsActive { get; set; } = true;
 }

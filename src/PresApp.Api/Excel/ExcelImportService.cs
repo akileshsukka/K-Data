@@ -194,7 +194,8 @@ public sealed partial class ExcelImportService(PresAppDbContext db, AuditContext
 
         // ---- current data
         var ids = rows.Select(r => r.Base.Key).ToList();
-        var query = db.Assets.Include(a => a.Preservation).ThenInclude(p => p!.DashboardCategory).Include(a => a.GateDocuments).Include(a => a.ElectricalTest).Where(a => ids.Contains(a.Id));
+        var query = db.Assets.Include(a => a.Preservation).ThenInclude(p => p!.DashboardCategory).Include(a => a.GateDocuments).Include(a => a.ElectricalTest)
+            .Include(a => a.Discipline).Include(a => a.Unit).Where(a => ids.Contains(a.Id));
         var assets = await (tracking ? query : query.AsNoTracking()).ToDictionaryAsync(a => a.Id, ct);
         var options = await AssetEditor.LoadActiveOptionsAsync(db, ct);
         var evidence = (await db.Readings.AsNoTracking()
@@ -312,7 +313,8 @@ public sealed partial class ExcelImportService(PresAppDbContext db, AuditContext
             var before = (p.PreservationDate, p.N2BlanketedDate, p.LastFieldActionDate);
             var availabilityChanged = applied.Any(a => a.Field.Key == nameof(AssetPreservation.AssetAvailability));
             var electrical = asset.Type == AssetType.ElectricalInstrument;
-            var outcome = PreservationRules.Apply(p, gateChanged, gateClosed, today, availabilityChanged, availabilityBefore, n2Blanket: !electrical);
+            var steps = GateSteps.Of(asset);
+            var outcome = PreservationRules.Apply(p, steps, gateChanged, gateClosed, today, availabilityChanged, availabilityBefore, n2Blanket: !electrical);
             if (outcome.AvailabilityMove is { } move)
             {
                 changes.Add(Change(CurrentGateField, ImportOutcome.Derived, move.Reason,
@@ -346,7 +348,7 @@ public sealed partial class ExcelImportService(PresAppDbContext db, AuditContext
                 changes.Add(Change(nameof(AssetPreservation.PreservationDate), ImportOutcome.Derived, "All gates are Completed or Not Applicable.", newValue: FieldValues.Format(p.PreservationDate)));
             if (before.N2BlanketedDate is null && p.N2BlanketedDate is not null)
                 changes.Add(Change(nameof(AssetPreservation.N2BlanketedDate), ImportOutcome.Derived, "G4 was completed.", newValue: FieldValues.Format(p.N2BlanketedDate)));
-            AssetEditor.EnsureDocumentRows(asset);
+            AssetEditor.EnsureDocumentRows(asset, steps);
 
             // ---- step 7 of an asset that requires the electrical test: completed without a complete test
             var step = electrical ? "E" : "G";

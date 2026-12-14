@@ -152,10 +152,14 @@ public sealed class DocumentService(PresAppDbContext db, DocumentStorage storage
     {
         if (links is not { Count: > 0 }) throw ApiProblem.Invalid("Choose at least one gate or asset for the document.");
         if (links.Count > 200) throw ApiProblem.Invalid("A document can be linked to at most 200 gates at once.");
-        if (links.Any(l => l.Gate is < 1 or > 8)) throw ApiProblem.Invalid("Gate must be 1 to 8.");
         var ids = links.Select(l => l.AssetId).Distinct().ToList();
-        var assets = await db.Assets.Include(a => a.GateDocuments).Where(a => ids.Contains(a.Id)).ToListAsync(ct);
+        var assets = await db.Assets.Include(a => a.GateDocuments).Include(a => a.Discipline).Include(a => a.Unit).Where(a => ids.Contains(a.Id)).ToListAsync(ct);
         if (assets.Count != ids.Count) throw ApiProblem.NotFound("One of the assets");
+        foreach (var l in links)
+        {
+            var asset = assets.First(a => a.Id == l.AssetId);
+            if (GateSteps.Refusal(l.Gate, GateSteps.Of(asset)) is { } noGate) throw ApiProblem.Invalid($"{asset.Tag ?? asset.Code}: {noGate}");
+        }
         if (assets.Any(a => !a.IsActive) && !user.HasPermission(Permissions.AssetsManage))
             throw ApiProblem.Forbidden("One of the assets is inactive. Only an administrator can add documents to it.");
         return links.Select(l => (l.AssetId, l.Gate)).Distinct()

@@ -249,7 +249,7 @@ public sealed class OnboardingService(PresAppDbContext db, AuditContext audit, T
     {
         var unit = await db.Units.AsNoTracking().FirstOrDefaultAsync(u => u.Id == unitId, ct) ?? throw new Rejected("Unit not found.");
         var query = db.Assets.Include(a => a.Preservation).Include(a => a.GateDocuments).Include(a => a.Pipeline).Include(a => a.FieldValues)
-            .Where(a => a.UnitId == unitId && a.IsActive);
+            .Include(a => a.Discipline).Where(a => a.UnitId == unitId && a.IsActive);
         var customDefs = await db.FieldDefinitions.Include(f => f.OptionSet).ThenInclude(o => o!.Values).Where(f => f.IsActive).ToListAsync(ct);
         var assets = await (apply ? query : query.AsNoTracking()).ToListAsync(ct);
         var byTag = assets.Where(a => a.Tag != null).GroupBy(a => ValueNormalizer.ListKey(a.Tag!)).ToDictionary(g => g.Key, g => g.ToList());
@@ -499,7 +499,9 @@ public sealed class OnboardingService(PresAppDbContext db, AuditContext audit, T
             }
 
             var p = asset.Preservation;
-            var outcome = PreservationRules.Apply(p, gateChanged, gateClosed, today, availabilityChanged, availabilityBefore,
+            // A new asset only has its discipline id yet.
+            var steps = GateSteps.For(asset.Discipline?.Name ?? disciplines.FirstOrDefault(d => d.Id == asset.DisciplineId)?.Name, unit.HasInstrumentationItr);
+            var outcome = PreservationRules.Apply(p, steps, gateChanged, gateClosed, today, availabilityChanged, availabilityBefore,
                 n2Blanket: asset.Type != AssetType.ElectricalInstrument);
             if (outcome.AvailabilityMove is { } move)
             {
@@ -513,7 +515,7 @@ public sealed class OnboardingService(PresAppDbContext db, AuditContext audit, T
                 p.CurrentGate = proposed;
             }
             if (outcome.ProposedLastFieldActionDate is { } lfad) p.LastFieldActionDate = lfad;
-            AssetEditor.EnsureDocumentRows(asset);
+            AssetEditor.EnsureDocumentRows(asset, steps);
         }
         return changes;
     }

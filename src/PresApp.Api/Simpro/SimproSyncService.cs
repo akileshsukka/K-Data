@@ -399,6 +399,8 @@ public sealed class SimproSyncService(PresAppDbContext db, SimproStore store, IO
             throw ApiProblem.Invalid($"{field.Label} cannot be copied from Simpro (readings and identifiers are entered in K Data).");
 
         var asset = await queries.LoadAsync(item.AssetId, tracking: true, ct);
+        if (SimproPlanner.KeepsGatesInKData(asset) && SimproFields.IsGate(field))
+            throw ApiProblem.Invalid($"{field.Label} cannot be copied: this instrument has its own {GateSteps.Of(asset)} steps, which Simpro does not have.");
         audit.Source = ChangeSource.Simpro;
         if (field.Type == SimproType.Gate)
         {
@@ -413,7 +415,7 @@ public sealed class SimproSyncService(PresAppDbContext db, SimproStore store, IO
             var error = FieldValues.Prepare(def, asset.Type, item.SimproValue, options, out var value);
             if (error is not null) throw ApiProblem.Invalid($"The Simpro value cannot be used: {error}");
             FieldValues.Write(def, asset, value);
-            if (PreservationFields.IsGateStatus(def)) AssetEditor.EnsureDocumentRows(asset);
+            if (PreservationFields.IsGateStatus(def)) AssetEditor.EnsureDocumentRows(asset, GateSteps.Of(asset));
         }
         await db.SaveChangesAsync(ct);
         return await queries.ProfileAsync(item.AssetId, ct);

@@ -59,11 +59,12 @@ public sealed class GroupedIssueService(PresAppDbContext db, AssetQueries querie
 
             // As an applied Excel cell: milestones, and Current Gate moves forward to the highest completed gate.
             var gate = PreservationFields.IsGateStatus(field);
-            var outcome = PreservationRules.Apply(p, gate, gate && AssetPreservation.IsCompleted(FieldValues.Format(value)), SiteClock.Today(clock),
+            var steps = GateSteps.Of(asset);
+            var outcome = PreservationRules.Apply(p, steps, gate, gate && AssetPreservation.IsCompleted(FieldValues.Format(value)), SiteClock.Today(clock),
                 field.Key == nameof(AssetPreservation.AssetAvailability), availabilityBefore, n2Blanket: asset.Type != AssetType.ElectricalInstrument);
             if (outcome.ProposedCurrentGate is { } next && (int)next > (int)p.CurrentGate) p.CurrentGate = next;
             if (outcome.ProposedLastFieldActionDate is { } day) p.LastFieldActionDate = day;
-            AssetEditor.EnsureDocumentRows(asset);
+            AssetEditor.EnsureDocumentRows(asset, steps);
         }
 
         change.Resolution = IssueResolution.Resolved;
