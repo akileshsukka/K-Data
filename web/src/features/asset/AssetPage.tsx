@@ -7,7 +7,7 @@ import { useFields, useOptions, useLineCodes, usePipeSpecs } from "../../app/use
 import { useSession } from "../../app/session";
 import { Button } from "../../components/Button";
 import { TextInput } from "../../components/Field";
-import { CurrentGateChip, gatePrefix, gateText } from "../../components/GateStatus";
+import { CurrentGateChip, gatePrefix, gateText, isInstrumentationItr } from "../../components/GateStatus";
 import { useToast } from "../../components/Toast";
 import { formatDate, formatDateTime, todayDubai } from "../../components/dates";
 import { FieldSection } from "./FieldSection";
@@ -37,7 +37,8 @@ export function AssetPage() {
   const session = useSession();
   const asset = useAsset(id);
   // The E7 electrical test: E&I items (where it is activated per motor) and any asset that already requires it.
-  const electrical = asset.data?.type === "ElectricalInstrument" || !!asset.data?.electricalTest?.required;
+  // Not the instruments with Form Y3: their step 7 is about control valves.
+  const electrical = (asset.data?.type === "ElectricalInstrument" && !isInstrumentationItr(asset.data.steps)) || !!asset.data?.electricalTest?.required;
   const visibleTabs = tabs
     .filter((t) => !("permission" in t) || session.can(t.permission))
     .filter((t) => t.key !== "electrical" || electrical)

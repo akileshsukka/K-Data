@@ -28,7 +28,7 @@ public sealed record SplitPreview(
     IReadOnlyList<SplitReadingDto> Readings, int Documents, int DocumentedGates, int CustomFields, int Groups, bool ElectricalTestRequired,
     string Stamp, string? Blocked);
 
-/// <summary>One resulting asset: its tag and its 8 gates (status and comments). The first part is the existing asset.</summary>
+/// <summary>One resulting asset: its tag and all its gates (status and comments). The first part is the existing asset.</summary>
 public sealed record SplitPartRequest(string? Tag, IReadOnlyList<SplitGateDto>? Gates);
 
 /// <summary>Where a reading goes: the index of a part (0 = stays on the existing asset), or null to copy it to every part.</summary>

@@ -18,6 +18,21 @@ public static class GateSteps
 
     public const string InstrumentationDiscipline = "Instrumentation";
 
+    /// <summary>The 10 verification items of Form Y3, in order and with the client's wording: step 1 is the first one.</summary>
+    public static readonly IReadOnlyList<string> InstrumentationNames =
+    [
+        "Visual inspection completed",
+        "No evidence of corrosion, deterioration, or damage. Integrity concerns identified during preservation have been closed",
+        "Pressure-retaining components inspected",
+        "Preservation monitoring records reviewed",
+        "Instruments restored to operational configuration",
+        "Instrument impulse lines verified",
+        "Control valves checked and available",
+        "Alarms and trips verified as applicable",
+        "Functional testing completed",
+        "Required inspections have been completed. Inspection recommendations have been addressed"
+    ];
+
     public static int For(string? discipline, bool unitHasInstrumentationItr) =>
         unitHasInstrumentationItr && string.Equals(discipline?.Trim(), InstrumentationDiscipline, StringComparison.OrdinalIgnoreCase)
             ? Instrumentation : Standard;

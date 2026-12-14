@@ -124,6 +124,34 @@ public sealed class InstrumentationStepsTests : IClassFixture<TestApp>
     }
 
     [Fact]
+    public async Task The_register_and_the_asset_page_show_the_steps_each_item_has()
+    {
+        var instrument = await CreateAsync(41, "41-PT-1005", "ElectricalInstrument", "Instrumentation");
+        var motor = await CreateAsync(41, "41-EM-1005", "ElectricalInstrument", "Electrical");
+        await PatchAsync(instrument, Enumerable.Range(1, 10).Select(g => ($"G{g}Status", (string?)null, g == 9 ? "Not Applicable" : "Completed")));
+
+        var unitId = await app.WithDbAsync(db => db.Units.Where(u => u.Number == 41).Select(u => u.Id).FirstAsync());
+        var rows = (await admin.GetFromJsonAsync<JsonElement>($"/api/units/{unitId}/assets?type=ElectricalInstrument")).EnumerateArray().ToList();
+        JsonElement Row(Guid id) => rows.Single(r => r.GetProperty("id").GetGuid() == id);
+        var gates = Row(instrument).GetProperty("gates").EnumerateArray().Select(g => g.GetString()).ToList();
+        Assert.Equal(10, gates.Count);
+        Assert.Equal("Not Applicable", gates[8]);
+        Assert.Equal("Completed", gates[9]);
+        var docs = Row(instrument).GetProperty("gateDocuments").EnumerateArray().Select(g => g.GetString()).ToList();
+        Assert.Equal(10, docs.Count);
+        Assert.Null(docs[8]);
+        Assert.Equal("Pending", docs[9]);
+        Assert.Equal(8, Row(motor).GetProperty("gates").GetArrayLength());
+        Assert.Equal(8, Row(motor).GetProperty("gateDocuments").GetArrayLength());
+
+        Assert.Equal(10, (await admin.GetFromJsonAsync<JsonElement>($"/api/assets/{instrument}")).GetProperty("steps").GetInt32());
+        Assert.Equal(8, (await admin.GetFromJsonAsync<JsonElement>($"/api/assets/{motor}")).GetProperty("steps").GetInt32());
+        var names = await admin.GetFromJsonAsync<string[]>("/api/catalog/instrumentation-steps");
+        Assert.Equal(GateSteps.Instrumentation, names!.Length);
+        Assert.Equal("Functional testing completed", names[8]);
+    }
+
+    [Fact]
     public async Task Simpro_receives_the_other_data_of_the_instrument_but_never_its_gates()
     {
         var id = await CreateAsync(42, "42-PT-1003", "ElectricalInstrument", "Instrumentation");

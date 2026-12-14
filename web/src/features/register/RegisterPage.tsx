@@ -3,12 +3,12 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
 import { Perm, PipingFieldKeys, pipingFixedKeys, type AssetType, type ClientView, type DashboardCard, type GateDocStatus, type PipingView, type RegisterRow, type SetActiveResult } from "../../api/types";
-import { useCustomFields, useDisciplines, useLineCodes, useUnit } from "../../app/useCatalog";
+import { useCustomFields, useDisciplines, useInstrumentationSteps, useLineCodes, useUnit } from "../../app/useCatalog";
 import { useSession } from "../../app/session";
 import { Button } from "../../components/Button";
 import { SelectInput, TextInput } from "../../components/Field";
 import { MultiSelect, type MultiOption } from "../../components/MultiSelect";
-import { CurrentGateChip, GateStatus, gatePrefix, gateText } from "../../components/GateStatus";
+import { CurrentGateChip, GateStatus, gatePrefix, gateText, isInstrumentationItr } from "../../components/GateStatus";
 import { PageHeader } from "../../components/PageHeader";
 import { TagListFilter, tagKey, tagList } from "../../components/TagListFilter";
 import { useDebounced } from "../../components/useDebounced";
@@ -45,7 +45,7 @@ interface Filters {
   text: string;
   discipline: string[];
   currentGate: string[];
-  /** Gates to check (1–8). Several gates = all of them must match (AND). */
+  /** Gates to check (1–8, up to 10 with Form Y3). Several gates = all of them must match (AND). */
   gates: number[];
   /** Statuses: a gate matches when it has one of them ("(empty)" = no status). */
   gateStatus: string[];
@@ -105,7 +105,7 @@ function readFilters(sp: URLSearchParams): Filters {
     }
     const v = sp.get(param[key]);
     if (v === null) continue;
-    if (key === "gates") f.gates = v.split(",").map(Number).filter((g) => g >= 1 && g <= 8);
+    if (key === "gates") f.gates = v.split(",").map(Number).filter((g) => g >= 1 && g <= 10);
     else if (key === "inactive") f.inactive = v === "1";
     // "docs=1" was the old "Documentation pending" checkbox: older links keep working.
     else if (key === "docs") f.docs = v === "1" ? "pending" : v === "pending" || v === "ready" ? v : "";
@@ -257,8 +257,12 @@ function RegisterView({ unitId, type }: { unitId: number; type: AssetType }) {
   const outsideCard = useMemo(() => (card.data ? card.data.assetIds.filter((id) => !allIds.has(id)).length : 0), [card.data, allIds]);
   const distinct = (pick: (r: RegisterRow) => string | null) => [...new Set(all.map(pick).filter((v): v is string => !!v))].sort();
   const showLaterGates = all.some((r) => r.gates.slice(4).some(Boolean));
-  // E&I items always show their 8 steps (E1–E8); equipment and lines show G5–G8 only once someone uses them.
-  const gateCount = showLaterGates || type === "ElectricalInstrument" ? 8 : 4;
+  // E&I items always show their 8 steps (E1–E8), or 10 when the unit has instruments with Form Y3 (the others leave E9 and
+  // E10 blank); equipment and lines show G5–G8 only once someone uses them.
+  const gateCount = type === "ElectricalInstrument" ? all.reduce((n, r) => Math.max(n, r.gates.length), 8) : showLaterGates ? 8 : 4;
+  const stepNames = useInstrumentationSteps(isInstrumentationItr(gateCount));
+  /** What the step of this row verifies (instruments with Form Y3): the columns are shared with the electrical items. */
+  const stepName = (r: RegisterRow, i: number) => (isInstrumentationItr(r.gates.length) && stepNames?.[i] ? `${step}${i + 1} ${stepNames[i]}` : undefined);
   const step = gatePrefix(type);
   // With gates chosen, the documentation filter looks at those gates only ("E7 document pending").
   const docGates = f.gates.filter((g) => g <= gateCount).sort((a, b) => a - b).map((g) => `${step}${g}`).join(" + ");
@@ -487,9 +491,11 @@ function RegisterView({ unitId, type }: { unitId: number; type: AssetType }) {
       {lines && view.data && <PipingSummaryCards unitId={unitId} grouped={grouped} />}
       {lines && <PipingNotes unitId={unitId} />}
 
-      {/* With 8 gates (E&I, or G5–G8 in use) the gate buttons need about 21rem: that block gets two columns until the screen is wide enough. */}
+      {/* With 8 gates (E&I, or G5–G8 in use) the gate buttons need about 21rem (26rem with the 10 of Form Y3): that block gets two columns until the screen is wide enough. */}
       <div className={`mt-5 grid gap-2 sm:grid-cols-2 ${gateCount > 4
-        ? "lg:grid-cols-3 2xl:grid-cols-[minmax(14rem,2fr)_repeat(2,minmax(8rem,1fr))_minmax(21rem,2fr)_minmax(8rem,1fr)]"
+        ? `lg:grid-cols-3 ${gateCount > 8
+          ? "2xl:grid-cols-[minmax(14rem,2fr)_repeat(2,minmax(8rem,1fr))_minmax(26rem,2fr)_minmax(8rem,1fr)]"
+          : "2xl:grid-cols-[minmax(14rem,2fr)_repeat(2,minmax(8rem,1fr))_minmax(21rem,2fr)_minmax(8rem,1fr)]"}`
         : "lg:grid-cols-[minmax(14rem,2fr)_repeat(2,minmax(8rem,1fr))_minmax(19rem,1.6fr)_minmax(8rem,1fr)]"}`}>
         <TextInput type="search" placeholder={lines ? "Search line number, ID, spec, P&ID, service or remarks" : "Search tag, ID, description or remarks"} value={f.text} onChange={(e) => set("text", e.target.value)} aria-label="Search" className="mt-0" />
         <MultiSelect label="Discipline" anyLabel="All disciplines" prefix="Discipline" value={f.discipline} onChange={(v) => set("discipline", v)}
@@ -504,7 +510,7 @@ function RegisterView({ unitId, type }: { unitId: number; type: AssetType }) {
                 type="button"
                 aria-pressed={f.gates.includes(g)}
                 onClick={() => toggleGate(g)}
-                className={`min-h-10 min-w-10 border-l border-line px-2 text-sm font-semibold first:border-l-0 ${f.gates.includes(g) ? "bg-violet text-white" : "bg-panel text-ink hover:text-violet"}`}
+                className={`min-h-10 ${gateCount > 8 ? "min-w-8 px-1 sm:min-w-10 sm:px-2" : "min-w-10 px-2"} border-l border-line text-sm font-semibold first:border-l-0 ${f.gates.includes(g) ? "bg-violet text-white" : "bg-panel text-ink hover:text-violet"}`}
               >
                 {step}{g}
               </button>
@@ -787,12 +793,13 @@ function RegisterView({ unitId, type }: { unitId: number; type: AssetType }) {
                     <td className="border-b border-line px-3 py-2">
                       <CurrentGateChip value={r.currentGate} type={type} />
                     </td>
-                    {r.gates.slice(0, gateCount).map((g, i) => (
-                      <td key={i} className="border-b border-line px-2 py-2">
-                        <span className="inline-flex items-center gap-1">
-                          <GateStatus value={g} compact />
+                    {Array.from({ length: gateCount }, (_, i) => (
+                      <td key={i} title={stepName(r, i)} className="border-b border-line px-2 py-2">
+                        {/* Blank: this item has no such step. */}
+                        {i < r.gates.length && <span className="inline-flex items-center gap-1">
+                          <GateStatus value={r.gates[i]} compact />
                           <GateDocMark status={r.gateDocuments?.[i]} label={`${step}${i + 1}`} />
-                        </span>
+                        </span>}
                       </td>
                     ))}
                     <td className="border-b border-line px-3 py-2 text-sm">{r.actionBy ?? ""}</td>
@@ -896,5 +903,6 @@ export function gateMatch(r: RegisterRow, gates: number[], statuses: string[], g
   // A gate matches when it has one of the statuses ticked ("(empty)" = no status); with none ticked, when it is filled in.
   const test = (v: string | null | undefined) => (statuses.length === 0 ? !!v : statuses.some((s) => (s === "(empty)" ? !v : v === s)));
   if (chosen.length === 0) return r.gates.slice(0, gateCount).some(test);
-  return chosen.every((g) => test(r.gates[g - 1]));
+  // An item without that step (E9 of a motor) never matches, not even "Empty".
+  return chosen.every((g) => g <= r.gates.length && test(r.gates[g - 1]));
 }

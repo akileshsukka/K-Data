@@ -4,7 +4,8 @@ import { Perm, type AssetProfile, type FieldDef, type GateDoc, type Proposals, t
 import { useSession } from "../../app/session";
 import { Button } from "../../components/Button";
 import { SelectInput, TextInput } from "../../components/Field";
-import { GateStatus, gatePrefix } from "../../components/GateStatus";
+import { useInstrumentationSteps } from "../../app/useCatalog";
+import { GateStatus, gatePrefix, isInstrumentationItr } from "../../components/GateStatus";
 import { useToast } from "../../components/Toast";
 import { formatDate, todayDubai } from "../../components/dates";
 import { DocumentList } from "../documents/DocumentList";
@@ -16,8 +17,9 @@ import { usePatchAsset, useSetGateDoc } from "./useAsset";
 const docLabel: Record<GateDoc["status"], string> = { Pending: "Pending", Received: "Received", NotApplicable: "Not Applicable" };
 
 /**
- * G1–G8 (E1–E8 for E&I items) in one place: each gate's status, its details and comments, and next to it whether its
- * formal documentation arrived. A Completed gate always shows its documentation line.
+ * G1–G8 (E1–E8 for E&I items, the 10 named steps of Form Y3 for the instruments that have it) in one place: each gate's status, its details and comments, and next to it whether its
+ * formal documentation arrived. A Completed gate always shows its documentation line, except on Form Y3: one signed
+ * document covers all its steps, so it is asked for when all of them are closed (the server adds the lines).
  */
 export function GatesTab({ asset, fields, options, onProposals }: {
   asset: AssetProfile;
@@ -27,12 +29,15 @@ export function GatesTab({ asset, fields, options, onProposals }: {
 }) {
   const session = useSession();
   const documents = useAssetDocuments(asset.id, session.can(Perm.documentsView));
+  const itr = isInstrumentationItr(asset.steps);
+  const names = useInstrumentationSteps(itr);
   return (
     <ol className="space-y-3">
-      {Array.from({ length: 8 }, (_, i) => i + 1).map((gate) => (
+      {Array.from({ length: asset.steps }, (_, i) => i + 1).map((gate) => (
         <GateRow
           key={gate}
           gate={gate}
+          name={itr ? names?.[gate - 1] : undefined}
           asset={asset}
           fields={fields.filter((f) => f.gate === gate)}
           options={options}
@@ -44,8 +49,10 @@ export function GatesTab({ asset, fields, options, onProposals }: {
   );
 }
 
-function GateRow({ gate, asset, fields, options, onProposals, documents }: {
+function GateRow({ gate, name, asset, fields, options, onProposals, documents }: {
   gate: number;
+  /** What the step verifies (Form Y3 only). */
+  name?: string;
   asset: AssetProfile;
   fields: FieldDef[];
   options: Record<string, string[]>;
@@ -97,8 +104,9 @@ function GateRow({ gate, asset, fields, options, onProposals, documents }: {
 
   return (
     <li className="rounded-lg border border-line bg-panel">
+      {name && <p className="px-4 pt-3 font-semibold text-ink">{name}</p>}
       <div className="flex flex-wrap items-center gap-3 px-4 py-3">
-        <span className="w-10 font-display text-2xl font-bold text-ink">{step}</span>
+        <span className="min-w-10 font-display text-2xl font-bold text-ink">{step}</span>
         <div className="min-w-[11rem]">
           {canEdit ? (
             <SelectInput value={status ?? ""} disabled={patch.isPending} onChange={(e) => saveStatus(e.target.value)} aria-label={`${step} status`} className="mt-0">
@@ -109,7 +117,7 @@ function GateRow({ gate, asset, fields, options, onProposals, documents }: {
             <GateStatus value={status} />
           )}
         </div>
-        <DocumentCell asset={asset} gate={gate} doc={doc} completed={status === "Completed"} />
+        <DocumentCell asset={asset} gate={gate} doc={doc} completed={status === "Completed" && !isInstrumentationItr(asset.steps)} />
         {canUpload && (
           <Button variant="quiet" onClick={() => setUploading(true)}>Upload document</Button>
         )}
@@ -120,7 +128,7 @@ function GateRow({ gate, asset, fields, options, onProposals, documents }: {
         )}
       </div>
 
-      {gate === 7 && status === "Completed" && asset.electricalTest?.required && !asset.electricalTest.complete && (
+      {gate === 7 && !isInstrumentationItr(asset.steps) && status === "Completed" && asset.electricalTest?.required && !asset.electricalTest.complete && (
         <p className="border-t border-line bg-ongoing/8 px-4 py-2 text-sm text-ongoing" role="status">
           {step} is Completed but the electrical test is not complete ({asset.electricalTest.missing.length} required value{asset.electricalTest.missing.length === 1 ? "" : "s"} missing). Record it in the {step} test tab.
         </p>

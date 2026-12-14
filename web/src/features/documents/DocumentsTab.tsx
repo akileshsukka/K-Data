@@ -16,7 +16,7 @@ export function DocumentsTab({ asset }: { asset: AssetProfile }) {
   const docs = documents.data ?? [];
   const groups: { gate: number | null; title: string }[] = [
     { gate: null, title: "General" },
-    ...Array.from({ length: 8 }, (_, i) => ({ gate: i + 1, title: `${gatePrefix(asset.type)}${i + 1}` })),
+    ...Array.from({ length: asset.steps }, (_, i) => ({ gate: i + 1, title: `${gatePrefix(asset.type)}${i + 1}` })),
   ];
 
   return (

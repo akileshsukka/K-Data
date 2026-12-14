@@ -145,6 +145,7 @@ export interface RegisterRow {
   discipline: string;
   priority: string | null;
   currentGate: string;
+  /** One status per gate the asset has: 8, or 10 for the instruments with Form Y3. */
   gates: (string | null)[];
   assetAvailability: string | null;
   preservationStatus: string | null;
@@ -170,7 +171,7 @@ export interface RegisterRow {
   documentsDone?: number;
   /** E&I register only: the item has a complete E7 IR / winding test sheet. */
   e7Tested?: boolean | null;
-  /** Documentation of each gate / step 1–8; null = no documentation row for that gate. */
+  /** Documentation of each gate (as many as gates); null = no documentation row for that gate. */
   gateDocuments?: (GateDocStatus | null)[] | null;
   /** The client's tag when this asset is one part of a split item (e.g. P-101A/B). */
   clientTag?: string | null;
@@ -347,6 +348,8 @@ export interface AssetProfile {
   electricalTest?: ElectricalTest | null;
   /** The client's tag when this asset is one part of a split item (e.g. P-101A/B). */
   clientTag?: string | null;
+  /** How many gates it has: 8, or 10 for the instruments with Form Y3. */
+  steps: number;
 }
 
 /** E7 electrical test of an asset (motors). Values by measure key; ratios (DAR, PI) calculated by the server per block key. */
