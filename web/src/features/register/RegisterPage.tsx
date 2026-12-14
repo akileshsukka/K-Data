@@ -204,6 +204,7 @@ function RegisterView({ unitId, type }: { unitId: number; type: AssetType }) {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [grouping, setGrouping] = useState(false);
   const [gateForms, setGateForms] = useState(false);
+  const [instrumentForms, setInstrumentForms] = useState(false);
   const [rotationForms, setRotationForms] = useState(false);
   const disciplines = useDisciplines();
   const text = useDebounced(f.text.trim().toLowerCase(), 300);
@@ -362,6 +363,8 @@ function RegisterView({ unitId, type }: { unitId: number; type: AssetType }) {
   const rotationIds = type === "Equipment"
     ? all.filter((r) => r.isActive && selected.has(r.id) && rotationDisciplines.has(r.discipline.toLowerCase())).map((r) => r.id)
     : [];
+  // Instrumentation ITR (Form Y3): the selected instruments that have its 10 steps.
+  const instrumentIds = all.filter((r) => r.isActive && selected.has(r.id) && isInstrumentationItr(r.gates.length)).map((r) => r.id);
   const [deleting, setDeleting] = useState(false);
 
   // Deactivate / reactivate in bulk: nothing is deleted, the assets come back with "Inactive only" + Reactivate.
@@ -432,6 +435,12 @@ function RegisterView({ unitId, type }: { unitId: number; type: AssetType }) {
               <Button variant="secondary" onClick={() => setGateForms(true)}
                 title={type === "ElectricalInstrument" ? "Printable gate forms (E1–E8) of the selected electrical items, one page each" : "Printable gate forms (G1–G8), one page per selected asset"}>
                 Gate forms ({formIds.length})
+              </Button>
+            )}
+            {session.can(Perm.excelExport) && instrumentIds.length > 0 && (
+              <Button variant="secondary" onClick={() => setInstrumentForms(true)}
+                title="Instrumentation ITR (Form Y3, E1–E10) of the selected instruments, one page each">
+                Instrumentation ITR ({instrumentIds.length})
               </Button>
             )}
             {session.can(Perm.excelExport) && rotationIds.length > 0 && (
@@ -681,6 +690,7 @@ function RegisterView({ unitId, type }: { unitId: number; type: AssetType }) {
 
       <AddToGroupDialog open={grouping} onClose={() => setGrouping(false)} unitId={unitId} assetIds={activeSelected} onDone={() => setSelected(new Set())} />
       <GateFormDialog open={gateForms} onClose={() => setGateForms(false)} unitId={unitId} kind={formKind} assetIds={formIds} />
+      <GateFormDialog open={instrumentForms} onClose={() => setInstrumentForms(false)} unitId={unitId} kind="Instrumentation" assetIds={instrumentIds} />
       <GateFormDialog open={rotationForms} onClose={() => setRotationForms(false)} unitId={unitId} kind="ShaftRotation" assetIds={rotationIds} />
       <DeleteAssetsDialog open={deleting} onClose={() => setDeleting(false)} assetIds={[...selected]} onDone={() => setSelected(new Set())} />
 

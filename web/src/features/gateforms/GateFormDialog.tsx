@@ -13,6 +13,7 @@ const titles: Record<GateFormKind, string> = {
   Mechanical: "Gate verification forms",
   Electrical: "Gate electrical verification forms",
   ShaftRotation: "Shaft rotation ITR (Form SR1)",
+  Instrumentation: "Instrumentation ITR (Form Y3)",
 };
 
 /** ITR-541-ROT-001 and 2 → ITR-541-ROT-001-02 (server: RecordNoFormat.WithRun). */

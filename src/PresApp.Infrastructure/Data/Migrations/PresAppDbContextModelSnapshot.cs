@@ -1480,6 +1480,14 @@ namespace PresApp.Infrastructure.Data.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
 
+                    b.Property<string>("InstrumentationDocumentsNo")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("InstrumentationSource")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
                     b.Property<string>("MechanicalSource")
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");

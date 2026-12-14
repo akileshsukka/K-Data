@@ -11,14 +11,14 @@ public sealed record GateFormDocumentationRequest(string? Type, IReadOnlyList<Gu
 
 /// <summary>
 /// Excel of the assets shown in a register (usually filtered to "Documentation ready"): tag, description, and the
-/// Record No., date and work pack last printed on the asset's gate form, plus whether the signed file of the last gate (G8 / E8) is uploaded.
+/// Record No., date and work pack last printed on the asset's gate form, plus whether the signed file of the last gate (G8 / E8, E10 for the
+/// instruments with Form Y3) is uploaded.
 /// One signed document covers every gate of the asset, so the last gate is the one that counts. The list grows as more
 /// documents are signed: it is always built from what the register shows at that moment. A report only, never imported.
 /// </summary>
 public sealed class GateFormDocumentationList(PresAppDbContext db, TimeProvider clock)
 {
     public const int MaxAssets = 10000;
-    public const int LastGate = 8;
     public const string XlsxType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
     public async Task<(string FileName, byte[] Content)> ExportAsync(int unitId, GateFormDocumentationRequest request, CancellationToken ct)
@@ -30,18 +30,22 @@ public sealed class GateFormDocumentationList(PresAppDbContext db, TimeProvider 
         var unit = await db.Units.AsNoTracking().FirstOrDefaultAsync(u => u.Id == unitId, ct) ?? throw ApiProblem.NotFound("Unit");
 
         var assets = await db.Assets.AsNoTracking().Where(a => ids.Contains(a.Id) && a.UnitId == unitId && a.Type == type)
-            .Select(a => new { a.Id, a.Code, a.Tag, a.Description, Pid = a.Pipeline == null ? null : a.Pipeline.PidNumber })
+            .Select(a => new { a.Id, a.Code, a.Tag, a.Description, Pid = a.Pipeline == null ? null : a.Pipeline.PidNumber, Discipline = a.Discipline.Name, a.Unit.HasInstrumentationItr })
             .ToDictionaryAsync(a => a.Id, ct);
+        var lastGate = assets.ToDictionary(a => a.Key, a => GateSteps.For(a.Value.Discipline, a.Value.HasInstrumentationItr));
         var entries = await db.GateFormEntries.AsNoTracking().Where(e => ids.Contains(e.AssetId))
             .Select(e => new { e.AssetId, e.RecordNo, e.Date, e.WorkPack }).ToDictionaryAsync(e => e.AssetId, ct);
         var withFile = (await db.DocumentLinks.AsNoTracking()
-            .Where(l => ids.Contains(l.AssetId) && l.Gate == LastGate && l.RemovedAtUtc == null && !l.Document.IsDeleted)
-            .Select(l => l.AssetId).Distinct().ToListAsync(ct)).ToHashSet();
+            .Where(l => ids.Contains(l.AssetId) && l.Gate >= GateSteps.Standard && l.RemovedAtUtc == null && !l.Document.IsDeleted)
+            .Select(l => new { l.AssetId, l.Gate }).ToListAsync(ct))
+            .Where(l => lastGate.TryGetValue(l.AssetId, out var last) && l.Gate == last).Select(l => l.AssetId).ToHashSet();
 
         var step = type == AssetType.ElectricalInstrument ? "E" : "G";
+        // "G8", "E8", or "E8 / E10" when the list mixes motors and instruments with Form Y3.
+        var lastGates = string.Join(" / ", lastGate.Values.DefaultIfEmpty(GateSteps.Standard).Distinct().Order().Select(g => $"{step}{g}"));
         using var wb = new XLWorkbook();
         var ws = wb.Worksheets.Add("Documentation");
-        string[] headers = ["Tag", "Description", "Record No.", "Gate form date", "Work pack / P&ID rev.", $"{step}{LastGate} signed file uploaded"];
+        string[] headers = ["Tag", "Description", "Record No.", "Gate form date", "Work pack / P&ID rev.", $"{lastGates} signed file uploaded"];
         for (var c = 0; c < headers.Length; c++) ws.Cell(1, c + 1).SetValue(headers[c]);
         var header = ws.Range(1, 1, 1, headers.Length);
         header.Style.Font.Bold = true;

@@ -86,7 +86,7 @@ internal static class SeedData
 
     /// <summary>
     /// Code of the gate form Record No. (ITR-541-STAT-001) given to a discipline when it is created. Existing databases get
-    /// them from migration Phase19RecordNo; an admin changes them in Admin → Gate forms.
+    /// them from migrations Phase19RecordNo and Phase28InstrumentationItr; an admin changes them in Admin → Gate forms.
     /// </summary>
     public static readonly IReadOnlyDictionary<string, string> RecordNoCodes = new Dictionary<string, string>
     {
@@ -94,6 +94,7 @@ internal static class SeedData
         ["Rotating"] = "RTM",
         ["Electrical"] = "ELEC",
         ["Piping"] = "PIP",
+        ["Instrumentation"] = "INST",
     };
 
     /// <summary>Disciplines whose equipment has the Shaft Rotation ITR (Form SR1) when they are created.</summary>
