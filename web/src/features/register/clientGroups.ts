@@ -84,6 +84,7 @@ function merge(members: RegisterRow[]): RegisterRow {
     n2BlanketStatus: status(pick((r) => r.n2BlanketStatus)),
     currentActivity: status(pick((r) => r.currentActivity)),
     readyForPreservation: status(pick((r) => r.readyForPreservation)),
+    priority: text(members, (r) => r.priority),
     preservationRemarks: text(members, (r) => r.preservationRemarks),
     lastFieldActionDate: first(pick((r) => r.lastFieldActionDate)),
     preservedAtUtc: first(pick((r) => r.preservedAtUtc)),
