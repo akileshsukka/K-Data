@@ -9,6 +9,7 @@ using PresApp.Tests.Support;
 namespace PresApp.Tests;
 
 /// <summary>The sync against an in-memory copy of the Simpro tables, with the rules of script v5.</summary>
+[Collection("Simpro")]   // one sync at a time in the process
 public sealed class SimproTests : IClassFixture<TestApp>
 {
     private static readonly Guid Plant0 = SeedData.Plants[0].PlantId;

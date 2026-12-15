@@ -100,6 +100,11 @@ export function useCustomFields(type?: AssetType, all = false) {
 }
 
 
+/** Names of the 10 steps of the instruments with Form Y3 (step 1 first). Asked for only where one is shown. */
+export function useInstrumentationSteps(enabled: boolean) {
+  return useQuery({ queryKey: ["catalog", "instrumentation-steps"], queryFn: ({ signal }) => api<string[]>("/api/catalog/instrumentation-steps", { signal }), staleTime: Infinity, enabled }).data;
+}
+
 /** Layout of the E7 electrical test sheet (blocks, required values, ratios). */
 export function useElectricalTestSpec() {
   return useQuery({ queryKey: ["catalog", "electrical-test"], queryFn: ({ signal }) => api<ElectricalBlock[]>("/api/catalog/electrical-test", { signal }), staleTime: Infinity });

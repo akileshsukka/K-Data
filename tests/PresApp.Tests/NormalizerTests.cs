@@ -48,18 +48,18 @@ public sealed class NormalizerTests
     {
         var p = new AssetPreservation();
         for (var g = 1; g <= 8; g++) p.SetGateStatus(g, "Not Applicable");
-        Assert.False(PreservationRules.AllGatesClosed(p));
+        Assert.False(PreservationRules.AllGatesClosed(p, GateSteps.Standard));
         p.G1Status = "Completed";
-        Assert.True(PreservationRules.AllGatesClosed(p));
+        Assert.True(PreservationRules.AllGatesClosed(p, GateSteps.Standard));
         p.G8Status = "Hold";
-        Assert.False(PreservationRules.AllGatesClosed(p));
+        Assert.False(PreservationRules.AllGatesClosed(p, GateSteps.Standard));
     }
 
     [Fact]
     public void Removed_from_site_is_never_proposed_over()
     {
         var p = new AssetPreservation { CurrentGate = CurrentGate.RemovedFromSite, G3Status = "Completed" };
-        var outcome = PreservationRules.Apply(p, gateStatusChanged: true, fieldActionHappened: false, new DateOnly(2026, 10, 24));
+        var outcome = PreservationRules.Apply(p, GateSteps.Standard, gateStatusChanged: true, fieldActionHappened: false, new DateOnly(2026, 10, 24));
         Assert.Null(outcome.ProposedCurrentGate);
     }
 }

@@ -16,8 +16,8 @@ namespace PresApp.Api.Reporting;
 /// </summary>
 public sealed record ActivityRow(string Code, string Label, int Completed, int Pending, int Hold, int NotApplicable, int Other, int Total, decimal CompletionPct);
 
-/// <summary>One discipline: total tags and, in the order of the activities, how many have each one completed.</summary>
-public sealed record DisciplineRow(string Discipline, int Total, List<int> Done, int EuPreserved, decimal ProgressPct);
+/// <summary>One discipline: total tags and, in the order of the activities, how many have each one completed (null = the discipline does not have that step).</summary>
+public sealed record DisciplineRow(string Discipline, int Total, List<int?> Done, int EuPreserved, decimal ProgressPct);
 
 public sealed record CategoryAsset(Guid Id, string Code, string? Tag);
 
@@ -68,7 +68,8 @@ public sealed record CategoryOption(int Id, string Code, string Label, string Se
 /// until then, the keyword in Preservation Remarks with the lowest priority (template v3).</item>
 /// <item><b>E&amp;I</b> (sheet "E&amp;I Dashboard"): the E&amp;I items, Walkdown and E1–E8. A "Not Applicable" step is left
 /// out of the completion and progress %. Preserved = E1–E7 Completed or Not Applicable, at least one Completed (physically
-/// preserved; E8 is the signed closing, and Mark as preserved stays the official closure).
+/// preserved; E8 is the signed closing, and Mark as preserved stays the official closure). The instruments with Form Y3
+/// (<see cref="GateSteps"/>) have E1–E10 and are preserved with the 10 closed: the client accepts the preservation with that form.
 /// Categories: the assigned E&amp;I category (CatE1, CatE2…).</item>
 /// </list>
 /// </summary>
@@ -80,7 +81,7 @@ public sealed class UnitDashboard(PresAppDbContext db)
     /// <summary>E&amp;I disciplines, in the dashboard order (matched by the whole name, like the Excel sheet).</summary>
     public static readonly string[] EiDisciplines = ["Electrical", "Instrumentation", "E&I"];
 
-    /// <summary>Names of the E&amp;I steps E1–E8 (stored in the G1–G8 status fields).</summary>
+    /// <summary>Names of the E&amp;I steps E1–E8 (stored in the G1–G8 status fields); those of Form Y3 are <see cref="GateSteps.InstrumentationNames"/>.</summary>
     public static readonly string[] EiSteps =
     [
         "Tag & Nameplate Check", "Motor Body Inspection", "Terminal Box Check", "Earthing Check",
@@ -200,6 +201,7 @@ public sealed class UnitDashboard(PresAppDbContext db)
                 a.Id, a.Code, a.Tag, a.ClientTag, a.IsActive, a.Type, Discipline = a.Discipline.Name,
                 Walkdown = a.Preservation!.EmWalkdownStatus, Ready = a.Preservation.ReadyForPreservation, a.Preservation.G1Status, a.Preservation.G2Status, a.Preservation.G3Status,
                 a.Preservation.G4Status, a.Preservation.G5Status, a.Preservation.G6Status, a.Preservation.G7Status, a.Preservation.G8Status,
+                a.Preservation.G9Status, a.Preservation.G10Status,
                 Eu = a.Preservation.PreservedByEu, Remarks = a.Preservation.PreservationRemarks,
                 CategoryId = a.Preservation.DashboardCategoryId,
                 Gate = (CurrentGate?)a.Preservation.CurrentGate
@@ -211,11 +213,12 @@ public sealed class UnitDashboard(PresAppDbContext db)
         var scope0 = all.Where(a => a.IsActive && !string.IsNullOrWhiteSpace(a.Tag)
                                    && (ei ? a.Type == AssetType.ElectricalInstrument : a.Type != AssetType.ElectricalInstrument && !Excluded.Contains(a.Discipline.Trim())))
             .ToList();
-        var fields = StatusHistory.Fields;   // walkdown, G1–G8: the order of the step arrays
+        var fields = StatusHistory.Fields;   // walkdown, G1–G10: the order of the step arrays
         var single = scope0.Select(a =>
             {
-                string?[] current = [a.Walkdown, a.G1Status, a.G2Status, a.G3Status, a.G4Status, a.G5Status, a.G6Status, a.G7Status, a.G8Status];
-                var steps = current.Take(ei ? 9 : 5).Select((v, i) => V(a.Id, fields[i], v)).ToArray();
+                string?[] current = [a.Walkdown, a.G1Status, a.G2Status, a.G3Status, a.G4Status, a.G5Status, a.G6Status, a.G7Status, a.G8Status, a.G9Status, a.G10Status];
+                // E&I: walkdown and the steps the item has (8, or the 10 of Form Y3).
+                var steps = current.Take(ei ? 1 + GateSteps.For(a.Discipline, unit.HasInstrumentationItr) : 5).Select((v, i) => V(a.Id, fields[i], v)).ToArray();
                 return new Item(a.Id, a.Code, a.Tag, a.Discipline, a.Eu, a.Ready, a.Remarks, a.CategoryId, steps, [a.Id]);
             })
             .ToList();
@@ -227,26 +230,29 @@ public sealed class UnitDashboard(PresAppDbContext db)
         var total = items.Count;
 
         (string Code, string Label)[] activityNames = ei
-            ? [("Walkdown", "Walkdown"), .. EiSteps.Select((s, i) => ($"E{i + 1}", $"E{i + 1} - {s}"))]
+            ? [("Walkdown", "Walkdown"), .. EiStepLabels(items).Select((s, i) => ($"E{i + 1}", s))]
             : [("Walkdown", "Walkdown"), ("G1", "G1 - Product Drain"), ("G2", "G2 - Dew-Point"), ("G3", "G3 - O2%"), ("G4", "G4 - N2 Blanketing")];
         var activities = activityNames.Select((n, i) =>
         {
-            var values = items.Select(a => a.Steps[i]).ToList();
+            // E9 and E10: only the items that have them.
+            var values = items.Where(a => a.Steps.Length > i).Select(a => a.Steps[i]).ToList();
             var done = values.Count(IsCompleted);
             var pending = values.Count(v => Is(v, "Ongoing"));
             var hold = values.Count(v => Is(v, "Hold"));
             var na = ei ? values.Count(IsNotApplicable) : 0;
-            return new ActivityRow(n.Code, n.Label, done, pending, hold, na, total - done - pending - hold - na, total, Pct(done, total - na));
+            return new ActivityRow(n.Code, n.Label, done, pending, hold, na, values.Count - done - pending - hold - na, values.Count, Pct(done, values.Count - na));
         }).ToList();
 
         var disciplines = (ei ? EiDisciplines.Where(d => EiParts.Contains(part, d)) : MechanicalDisciplines).Select(d =>
         {
             var rows = items.Where(a => ei ? string.Equals(a.Discipline.Trim(), d, StringComparison.OrdinalIgnoreCase)
                 : a.Discipline.Contains(d, StringComparison.OrdinalIgnoreCase)).ToList();
-            var done = Enumerable.Range(0, activityNames.Length).Select(i => rows.Count(a => IsCompleted(a.Steps[i]))).ToList();
+            // Null = a step the items of this discipline do not have (E9 and E10 of the electrical ones).
+            var done = Enumerable.Range(0, activityNames.Length)
+                .Select(i => rows.Count > 0 && rows.All(a => a.Steps.Length <= i) ? (int?)null : rows.Count(a => a.Steps.Length > i && IsCompleted(a.Steps[i]))).ToList();
             // Mechanical: every activity counts (Excel: done ÷ tags × 5). E&I: Not Applicable steps are left out.
             var applicable = ei ? rows.Sum(a => a.Steps.Count(s => !IsNotApplicable(s))) : rows.Count * activityNames.Length;
-            return new DisciplineRow(d, rows.Count, done, rows.Count(a => Is(a.Eu, "Yes")), Pct(done.Sum(), applicable));
+            return new DisciplineRow(d, rows.Count, done, rows.Count(a => Is(a.Eu, "Yes")), Pct(done.Sum() ?? 0, applicable));
         }).ToList();
 
         // Mechanical v3 files classify by keyword until the first category is assigned; E&I always uses the assigned one.
@@ -254,7 +260,8 @@ public sealed class UnitDashboard(PresAppDbContext db)
         var activeIds = categories.Select(c => c.Id).ToHashSet();
         var matcher = new CategoryMatcher(categories);
         int? CategoryOf(Item a) => assigned ? (a.CategoryId is { } id && activeIds.Contains(id) ? id : null) : matcher.Match(a.Remarks)?.Id;
-        bool IsPreserved(Item a) => ei ? AllStepsClosed(a.Steps[1..8]) : IsCompleted(a.Steps[4]);
+        bool IsPreserved(Item a) => !ei ? IsCompleted(a.Steps[4])
+            : AllStepsClosed(GateSteps.IsInstrumentationItr(a.Steps.Length - 1) ? a.Steps[1..] : a.Steps[1..8]);
         var byCategory = items
             .Select(a => (Asset: a, CategoryId: CategoryOf(a)))
             .Where(x => x.CategoryId is not null)
@@ -321,7 +328,7 @@ public sealed class UnitDashboard(PresAppDbContext db)
             hold, totalHold, na, totalNa, totalHold + totalNa, total - totalHold - totalNa,
             preserved.Count, ready.Count,
             gates.GroupBy(g => g)
-                .OrderBy(g => g.Key == "New" ? 0 : g.Key == "Removed from Site" ? 99 : g.Key[1] - '0')
+                .OrderBy(g => g.Key == "New" ? 0 : g.Key == "Removed from Site" ? 99 : int.Parse(g.Key.AsSpan(1), System.Globalization.CultureInfo.InvariantCulture))
                 .ToDictionary(g => g.Key, g => g.Count()),
             pendingDocs, active.Where(a => a.Type == AssetType.ElectricalInstrument).Select(a => KeyOf(a.Id, a.Type, a.ClientTag)).Distinct().Count(), all.Count(a => !a.IsActive),
             lines.Count, lines.Sum(l => l.Length ?? 0), lines.Count(l => IsCompleted(l.G4Status)),
@@ -351,13 +358,29 @@ public sealed class UnitDashboard(PresAppDbContext db)
                     GroupedRows.Status(parts.Select(p => p.Eu).ToList()), GroupedRows.Status(parts.Select(p => p.Ready).ToList()),
                     GroupedRows.Combine(remarks, parts.Select(p => (p.Tag ?? p.Code, p.Remarks)).ToList()),
                     category?.Id,
-                    first.Steps.Select((_, i) => GroupedRows.Status(parts.Select(p => p.Steps[i]).ToList())).ToArray(),
+                    first.Steps.Select((_, i) => GroupedRows.Status(parts.Select(p => p.Steps.ElementAtOrDefault(i)).ToList())).ToArray(),
                     parts.SelectMany(p => p.Ids).ToList());
             })
             .ToList();
     }
 
-    /// <summary>E&amp;I preserved: steps E1–E7 Completed or Not Applicable, at least one Completed (22-nov: E8, the signed closing, is not needed).</summary>
+    /// <summary>
+    /// Labels of the E&amp;I steps for the items counted: the electrical names, those of Form Y3 when every item has its 10
+    /// steps, or (both together) the electrical name with the step of Form Y3 the instruments have there.
+    /// </summary>
+    private static List<string> EiStepLabels(List<Item> items)
+    {
+        var withForm = items.Count(a => GateSteps.IsInstrumentationItr(a.Steps.Length - 1));
+        if (withForm == 0) return EiSteps.Select((s, i) => $"E{i + 1} - {s}").ToList();
+        if (withForm == items.Count) return GateSteps.InstrumentationNames.Select((s, i) => $"E{i + 1} - {s}").ToList();
+        return GateSteps.InstrumentationNames
+            .Select((s, i) => i < EiSteps.Length ? $"E{i + 1} - {EiSteps[i]} (instruments: step {i + 1} of Form Y3)" : $"E{i + 1} - {s} (instruments only)").ToList();
+    }
+
+    /// <summary>
+    /// E&amp;I preserved: the given steps Completed or Not Applicable, at least one Completed. E1–E7 (22-nov: E8, the signed
+    /// closing, is not needed), or the 10 of an instrument with Form Y3 (14-dec).
+    /// </summary>
     private static bool AllStepsClosed(IReadOnlyList<string?> steps) =>
         steps.All(s => IsCompleted(s) || IsNotApplicable(s)) && steps.Any(IsCompleted);
 

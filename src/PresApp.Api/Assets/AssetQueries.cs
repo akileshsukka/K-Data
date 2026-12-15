@@ -19,6 +19,7 @@ public sealed class AssetQueries(PresAppDbContext db, IHttpContextAccessor http)
             .Select(a => new
             {
                 a.Id, a.Code, a.Tag, a.ClientTag, a.Description, Discipline = a.Discipline.Name, a.Priority, a.IsActive, a.UpdatedAtUtc,
+                a.Unit.HasInstrumentationItr,
                 P = a.Preservation,
                 L = a.Pipeline,
                 Groups = a.GroupMemberships.Where(m => m.Group.IsActive).Select(m => m.Group.Code).ToList(),
@@ -53,7 +54,7 @@ public sealed class AssetQueries(PresAppDbContext db, IHttpContextAccessor http)
             .Select(r => new RegisterRow(
                 r.Id, r.Code, r.Tag, r.Description, r.Discipline, r.Priority,
                 FieldValues.CurrentGateText(r.P?.CurrentGate ?? CurrentGate.New),
-                Enumerable.Range(1, 8).Select(g => r.P?.GetGateStatus(g)).ToList(),
+                Enumerable.Range(1, GateSteps.For(r.Discipline, r.HasInstrumentationItr)).Select(g => r.P?.GetGateStatus(g)).ToList(),
                 r.P?.AssetAvailability, r.P?.PreservationStatusAdnoc, r.P?.ThirdPartyInspectionStatus, r.P?.EmWalkdownStatus,
                 r.P?.PreservedByEu, r.P?.ActionBy, r.P?.N2BlanketStatus, r.P?.CurrentActivity, r.P?.PreservationRemarks,
                 r.P?.LastFieldActionDate, r.P?.PreservedAtUtc, r.DocsPending, r.IsActive,
@@ -61,7 +62,7 @@ public sealed class AssetQueries(PresAppDbContext db, IHttpContextAccessor http)
                 r.L == null ? null : new LineInfo(r.L.SizeIn, r.L.PipeSpec, specs.Class(r.L.PipeSpec), specs.Flange(r.L.PipeSpec), specs.Gasket(r.L.PipeSpec), r.L.Service, r.L.PidNumber, r.L.LengthM,
                     showCheck ? new LineNumberCheck(r.L.NonStandardNumber, r.L.NumberNote) : null, LineNumber.GroupKey(r.Tag)), r.Groups, r.Circuit, custom.GetValueOrDefault(r.Id),
                 r.P?.G1BulkLiquidDrained, r.P?.ReadyForPreservation, r.DocsDone, tested?.Contains(r.Id),
-                Enumerable.Range(1, 8).Select(g => r.Docs.FirstOrDefault(d => d.Gate == g)?.Status.ToString()).ToList(), r.ClientTag))
+                Enumerable.Range(1, GateSteps.For(r.Discipline, r.HasInstrumentationItr)).Select(g => r.Docs.FirstOrDefault(d => d.Gate == g)?.Status.ToString()).ToList(), r.ClientTag))
             .ToList();
     }
 
@@ -103,7 +104,8 @@ public sealed class AssetQueries(PresAppDbContext db, IHttpContextAccessor http)
     internal static AssetProfile ToProfile(Asset a, bool showLineCheck = false)
     {
         var p = a.Preservation ?? new AssetPreservation();
-        var values = PreservationFields.All.Where(f => f.OnlyFor is null || f.OnlyFor == a.Type).ToDictionary(f => f.Key, f => FieldValues.Read(f, a));
+        var steps = GateSteps.Of(a);
+        var values = PreservationFields.All.Where(f => (f.OnlyFor is null || f.OnlyFor == a.Type) && GateSteps.Refusal(f.Gate, steps) is null).ToDictionary(f => f.Key, f => FieldValues.Read(f, a));
         var updated = p.UpdatedAtUtc > a.UpdatedAtUtc ? (p.UpdatedBy, p.UpdatedAtUtc) : (a.UpdatedBy, a.UpdatedAtUtc);
         return new AssetProfile(
             a.Id, a.Code, a.Type.ToString(), new NamedRef(a.Discipline.Id, a.Discipline.Name),
@@ -121,7 +123,7 @@ public sealed class AssetQueries(PresAppDbContext db, IHttpContextAccessor http)
                 : null,
             showLineCheck && a.Pipeline is { } line ? new LineNumberCheck(line.NonStandardNumber, line.NumberNote) : null,
             a.ElectricalTest is { } test ? ToDto(test) : null,
-            a.ClientTag);
+            a.ClientTag, steps);
     }
 
     internal static ElectricalTestDto ToDto(ElectricalTest t) => new(

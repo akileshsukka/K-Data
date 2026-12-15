@@ -10,8 +10,10 @@ using PresApp.Infrastructure.Data;
 
 namespace PresApp.Api.GateForms;
 
-public sealed record GateFormUnitSettingDto(int UnitId, string UnitName, string PlantName, string? MechanicalSource, string? ElectricalSource, string? ElectricalDocumentsNo);
-public sealed record SaveGateFormUnitSetting(string? MechanicalSource, string? ElectricalSource, string? ElectricalDocumentsNo);
+public sealed record GateFormUnitSettingDto(int UnitId, string UnitName, string PlantName, string? MechanicalSource, string? ElectricalSource, string? ElectricalDocumentsNo,
+    string? InstrumentationSource, string? InstrumentationDocumentsNo, bool HasInstrumentationItr);
+public sealed record SaveGateFormUnitSetting(string? MechanicalSource, string? ElectricalSource, string? ElectricalDocumentsNo,
+    string? InstrumentationSource = null, string? InstrumentationDocumentsNo = null);
 
 public sealed record GateFormTemplateVersionDto(int Id, string FileName, DateTime UploadedAtUtc, string UploadedBy, bool IsActive, List<string> Fields);
 public sealed record GateFormTemplateSlotDto(int PlantId, string PlantName, string Kind, string Units, bool IsBuiltIn, string FileName, List<string> Fields, List<GateFormTemplateVersionDto> Versions);
@@ -27,7 +29,7 @@ public sealed record GateFormRowDto(Guid AssetId, string Code, string? Tag, stri
     string Section, string SectionDefault, string? WorkPack, string? WorkPackDefault,
     string? RecordNoNext = null, int? LastRun = null);
 public sealed record GateFormSkippedDto(string Code, string? Tag, string Reason);
-/// <param name="DocumentsNo">Documents number of the unit (electrical form only; null for the mechanical one).</param>
+/// <param name="DocumentsNo">Documents number of the unit (electrical and instrumentation forms; null for the others).</param>
 /// <param name="ProjectNo">Project number of the plant (shaft rotation ITR only).</param>
 /// <param name="Location">Plant and unit as printed, e.g. "Habshan 5 / Unit 541" (shaft rotation ITR only).</param>
 public sealed record GateFormPrepareDto(string Kind, string TemplateName, bool IsBuiltIn, List<string> Fields, string? Source, string? DocumentsNo,
@@ -41,9 +43,10 @@ public sealed record GateFormGenerateRequest(string? Kind, IReadOnlyList<GateFor
 /// Printable section acceptance gate forms (Word), one page per asset:
 /// <list type="bullet">
 /// <item><b>Mechanical</b> (G1–G8): equipment and lines. <b>Electrical</b> (E1–E8): E&amp;I items of discipline Electrical (motors).</item>
+/// <item><b>Instrumentation ITR</b> (Form Y3, E1–E10): the instruments with those 10 steps (units 31, 32, 41 and 42, GateSteps).</item>
 /// <item>Template per plant and kind: the active uploaded version, or the built-in one (the client forms of Nov 2026).</item>
-/// <item>Unit values (Admin → Gate forms): source document of each form (the electrical one falls back to the mechanical one) and the
-/// documents number of the electrical form (that form only; the same for every motor of the unit).</item>
+/// <item>Unit values (Admin → Gate forms): source document of each form (the electrical and instrumentation ones fall back to the mechanical one) and
+/// the documents number of the electrical form and, if its template has the field, of the instrumentation ITR.</item>
 /// <item>The electrical form prints the tag description of each motor, always taken from the asset.</item>
 /// <item>Asset values: Record No., date, and overrides of section (tag / line number) and work pack (P&amp;ID number of a
 /// line). They are saved with the asset so the next print starts from them.</item>
@@ -67,6 +70,7 @@ public sealed partial class GateFormService(PresAppDbContext db, TimeProvider cl
     {
         GateFormKind.Electrical => "Gate electrical verification",
         GateFormKind.ShaftRotation => "Shaft rotation ITR",
+        GateFormKind.Instrumentation => "Instrumentation ITR",
         _ => "Gate verification",
     };
 
@@ -76,11 +80,12 @@ public sealed partial class GateFormService(PresAppDbContext db, TimeProvider cl
     {
         var settings = await db.GateFormUnitSettings.AsNoTracking().ToDictionaryAsync(s => s.UnitId, ct);
         var units = await db.Units.AsNoTracking().Where(u => u.IsActive && u.Plant.IsActive).OrderBy(u => u.Plant.Name).ThenBy(u => u.Number)
-            .Select(u => new { u.Id, u.Name, Plant = u.Plant.Name }).ToListAsync(ct);
+            .Select(u => new { u.Id, u.Name, Plant = u.Plant.Name, u.HasInstrumentationItr }).ToListAsync(ct);
         return units.Select(u =>
         {
             settings.TryGetValue(u.Id, out var s);
-            return new GateFormUnitSettingDto(u.Id, u.Name, u.Plant, s?.MechanicalSource, s?.ElectricalSource, s?.ElectricalDocumentsNo);
+            return new GateFormUnitSettingDto(u.Id, u.Name, u.Plant, s?.MechanicalSource, s?.ElectricalSource, s?.ElectricalDocumentsNo,
+                s?.InstrumentationSource, s?.InstrumentationDocumentsNo, u.HasInstrumentationItr);
         }).ToList();
     }
 
@@ -92,6 +97,8 @@ public sealed partial class GateFormService(PresAppDbContext db, TimeProvider cl
         s.MechanicalSource = Clean(request.MechanicalSource, "Source");
         s.ElectricalSource = Clean(request.ElectricalSource, "Source");
         s.ElectricalDocumentsNo = Clean(request.ElectricalDocumentsNo, "Documents number");
+        s.InstrumentationSource = Clean(request.InstrumentationSource, "Source");
+        s.InstrumentationDocumentsNo = Clean(request.InstrumentationDocumentsNo, "Documents number");
         await db.SaveChangesAsync(ct);
         return (await SettingsAsync(ct)).First(x => x.UnitId == unitId);
     }
@@ -118,17 +125,20 @@ public sealed partial class GateFormService(PresAppDbContext db, TimeProvider cl
     public async Task<List<GateFormTemplateSlotDto>> TemplatesAsync(CancellationToken ct)
     {
         var plants = await db.Plants.AsNoTracking().Where(p => p.IsActive && p.Units.Any(u => u.IsActive)).OrderBy(p => p.Name)
-            .Select(p => new { p.Id, p.Name, Units = p.Units.Where(u => u.IsActive).OrderBy(u => u.Number).Select(u => u.Number).ToList() }).ToListAsync(ct);
+            .Select(p => new { p.Id, p.Name, Units = p.Units.Where(u => u.IsActive).OrderBy(u => u.Number).Select(u => new { u.Number, u.HasInstrumentationItr }).ToList() }).ToListAsync(ct);
         var versions = await db.GateFormTemplates.AsNoTracking().OrderByDescending(t => t.UploadedAtUtc).ToListAsync(ct);
         var result = new List<GateFormTemplateSlotDto>();
         foreach (var plant in plants)
         {
             foreach (var kind in Enum.GetValues<GateFormKind>())
             {
+                // Only the plants and units whose instruments have Form Y3.
+                var units = plant.Units.Where(u => kind != GateFormKind.Instrumentation || u.HasInstrumentationItr).Select(u => u.Number).ToList();
+                if (units.Count == 0) continue;
                 var mine = versions.Where(v => v.PlantId == plant.Id && v.Kind == kind).ToList();
                 var active = mine.FirstOrDefault(v => v.IsActive);
                 var (name, content) = active is null ? BuiltIn(kind) : (active.FileName, active.Content);
-                result.Add(new GateFormTemplateSlotDto(plant.Id, plant.Name, kind.ToString(), string.Join(", ", plant.Units), active is null, name,
+                result.Add(new GateFormTemplateSlotDto(plant.Id, plant.Name, kind.ToString(), string.Join(", ", units), active is null, name,
                     GateFormDocument.Inspect(content, kind).Fields, mine.Select(ToDto).ToList()));
             }
         }
@@ -193,7 +203,8 @@ public sealed partial class GateFormService(PresAppDbContext db, TimeProvider cl
     public async Task<(string FileName, byte[] Content)> SampleAsync(int plantId, GateFormKind kind, int? versionId, CancellationToken ct)
     {
         var (_, name, content) = await TemplateAsync(plantId, kind, versionId, ct);
-        var unit = await db.Units.AsNoTracking().Include(u => u.Plant).Where(u => u.PlantId == plantId && u.IsActive).OrderBy(u => u.Number).FirstOrDefaultAsync(ct)
+        var unit = await db.Units.AsNoTracking().Include(u => u.Plant).Where(u => u.PlantId == plantId && u.IsActive && (kind != GateFormKind.Instrumentation || u.HasInstrumentationItr))
+                       .OrderBy(u => u.Number).FirstOrDefaultAsync(ct)
                    ?? throw ApiProblem.NotFound("Unit of this plant");
         var setting = await db.GateFormUnitSettings.AsNoTracking().FirstOrDefaultAsync(s => s.UnitId == unit.Id, ct);
         var unitValues = UnitValues(unit, setting, kind);
@@ -202,9 +213,9 @@ public sealed partial class GateFormService(PresAppDbContext db, TimeProvider cl
             [GateFormDocument.RecordNo] = kind == GateFormKind.ShaftRotation ? RecordNoFormat.WithRun(RecordNoFormat.Build("ROT", unit.Number, 1), 1) : "REC-0001",
             [GateFormDocument.Tag] = $"{unit.Number}-P-101A",
             [GateFormDocument.Date] = FormatDate(SiteClock.Today(clock)),
-            [GateFormDocument.Section] = $"{unit.Number}-V-101",
+            [GateFormDocument.Section] = kind == GateFormKind.Instrumentation ? $"{unit.Number}-PT-101" : $"{unit.Number}-V-101",
             [GateFormDocument.WorkPack] = $"{unit.Number}-00-30-201",
-            [GateFormDocument.Description] = "REGEN. OVERHEAD COOLER FAN",
+            [GateFormDocument.Description] = kind == GateFormKind.Instrumentation ? "PRESSURE TRANSMITTER" : "REGEN. OVERHEAD COOLER FAN",
         };
         var bytes = GateFormDocument.Fill(content, unitValues, [filled, new Dictionary<string, string?>()]);
         return ($"Sample - {Path.GetFileNameWithoutExtension(name)}.docx", bytes);
@@ -347,7 +358,7 @@ public sealed partial class GateFormService(PresAppDbContext db, TimeProvider cl
             .Select(a => new
             {
                 a.Id, a.Code, a.Tag, a.Description, a.UnitId, a.Type, a.IsActive, Discipline = a.Discipline.Name, a.Discipline.RecordNoCode,
-                a.Discipline.HasShaftRotation,
+                a.Discipline.HasShaftRotation, a.Unit.HasInstrumentationItr,
                 Pid = a.Pipeline == null ? null : a.Pipeline.PidNumber
             }).ToDictionaryAsync(a => a.Id, ct);
         var entries = await db.GateFormEntries.AsNoTracking().Where(e => ids.Contains(e.AssetId)).ToDictionaryAsync(e => e.AssetId, ct);
@@ -360,12 +371,15 @@ public sealed partial class GateFormService(PresAppDbContext db, TimeProvider cl
         foreach (var id in ids)
         {
             if (!found.TryGetValue(id, out var a)) continue;
+            var itr = a.Type == AssetType.ElectricalInstrument && GateSteps.IsInstrumentationItr(GateSteps.For(a.Discipline, a.HasInstrumentationItr));
             var reason = a.UnitId != unitId ? "It belongs to another unit."
                 : !a.IsActive ? "It is inactive."
-                : kind == GateFormKind.Mechanical && a.Type is not (AssetType.Equipment or AssetType.Pipeline) ? "E&I items use the electrical form."
+                : kind == GateFormKind.Mechanical && a.Type is not (AssetType.Equipment or AssetType.Pipeline) ? "E&I items have their own forms (electrical, instrumentation)."
                 : kind == GateFormKind.Electrical && a.Type != AssetType.ElectricalInstrument ? "Only E&I items use the electrical form."
                 : kind == GateFormKind.Electrical && !string.Equals(a.Discipline, ElectricalDiscipline, StringComparison.OrdinalIgnoreCase)
                     ? $"Only discipline {ElectricalDiscipline} (motors) has this form; this item is {a.Discipline}."
+                : kind == GateFormKind.Instrumentation && !itr
+                    ? $"Only the instruments with the 10 steps of Form Y3 have this form (discipline {GateSteps.InstrumentationDiscipline}, units that have it); this item is {a.Discipline}."
                 : kind == GateFormKind.ShaftRotation && a.Type != AssetType.Equipment ? "Only equipment has the shaft rotation ITR."
                 : kind == GateFormKind.ShaftRotation && !a.HasShaftRotation
                     ? $"Discipline {a.Discipline} has no shaft rotation ITR (Admin → Gate forms)."
@@ -400,6 +414,7 @@ public sealed partial class GateFormService(PresAppDbContext db, TimeProvider cl
         {
             GateFormKind.Electrical => "GateForm_Electrical.docx",
             GateFormKind.ShaftRotation => "GateForm_ShaftRotation.docx",
+            GateFormKind.Instrumentation => "GateForm_Instrumentation.docx",
             _ => "GateForm_WorkPack.docx",
         };
         var content = BuiltInCache.GetOrAdd(resource, r =>
@@ -426,18 +441,26 @@ public sealed partial class GateFormService(PresAppDbContext db, TimeProvider cl
     internal static string LocationOf(Unit unit) =>
         unit.Plant is null ? unit.Name : $"{PlantNames.Printed(unit.Plant.Name)} / {unit.Name}";
 
-    /// <summary>Documents number of the unit: the electrical form only, with no fallback (each unit has its own).</summary>
+    /// <summary>Documents number of the unit: electrical and instrumentation forms only, with no fallback (each unit has its own).</summary>
     private static string? DocumentsNoOf(GateFormUnitSetting? s, GateFormKind kind) =>
-        kind == GateFormKind.Electrical ? s?.ElectricalDocumentsNo : null;
+        kind switch
+        {
+            GateFormKind.Electrical => s?.ElectricalDocumentsNo,
+            GateFormKind.Instrumentation => s?.InstrumentationDocumentsNo,
+            _ => null,
+        };
 
     /// <summary>
-    /// Source document printed on the form. The electrical form falls back to the mechanical source when it has none of its
-    /// own: both forms come from the same source document of the unit.
+    /// Source document printed on the form. The electrical and instrumentation forms fall back to the mechanical source when
+    /// they have none of their own: all of them come from the same source document of the unit.
     /// </summary>
     private static string? SourceOf(GateFormUnitSetting? s, GateFormKind kind) =>
-        kind == GateFormKind.Electrical
-            ? s?.ElectricalSource ?? s?.MechanicalSource
-            : s?.MechanicalSource;
+        kind switch
+        {
+            GateFormKind.Electrical => s?.ElectricalSource ?? s?.MechanicalSource,
+            GateFormKind.Instrumentation => s?.InstrumentationSource ?? s?.MechanicalSource,
+            _ => s?.MechanicalSource,
+        };
 
     private static string SectionDefault(FormAsset a) => string.IsNullOrWhiteSpace(a.Tag) ? a.Code : a.Tag.Trim();
 

@@ -86,7 +86,7 @@ internal static class SeedData
 
     /// <summary>
     /// Code of the gate form Record No. (ITR-541-STAT-001) given to a discipline when it is created. Existing databases get
-    /// them from migration Phase19RecordNo; an admin changes them in Admin → Gate forms.
+    /// them from migrations Phase19RecordNo and Phase28InstrumentationItr; an admin changes them in Admin → Gate forms.
     /// </summary>
     public static readonly IReadOnlyDictionary<string, string> RecordNoCodes = new Dictionary<string, string>
     {
@@ -94,6 +94,7 @@ internal static class SeedData
         ["Rotating"] = "RTM",
         ["Electrical"] = "ELEC",
         ["Piping"] = "PIP",
+        ["Instrumentation"] = "INST",
     };
 
     /// <summary>Disciplines whose equipment has the Shaft Rotation ITR (Form SR1) when they are created.</summary>
@@ -105,6 +106,12 @@ internal static class SeedData
         ["Habshan - 0"] = "PE-113B",
         ["Habshan - 5"] = "PE-113A",
     };
+
+    /// <summary>
+    /// Units whose instruments have the 10 steps of Form Y3, set when the unit is created. Existing databases get them from
+    /// migration Phase27InstrumentationSteps.
+    /// </summary>
+    public static readonly int[] InstrumentationItrUnits = [31, 32, 41, 42];
 
     /// <summary>Plants and units with their Simpro tbl_locationBreakdown ids (schema export 24-Oct-2026).</summary>
     public static readonly (string Plant, Guid PlantId, (string Unit, int Number, Guid Id)[] Units)[] Plants =

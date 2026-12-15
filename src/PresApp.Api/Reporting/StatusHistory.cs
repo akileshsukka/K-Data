@@ -21,12 +21,13 @@ namespace PresApp.Api.Reporting;
 /// </summary>
 public sealed class StatusHistory
 {
-    /// <summary>Status fields of <see cref="AssetPreservation"/> read by the dashboards: walkdown and G1–G8 (E1–E8 for E&amp;I).</summary>
+    /// <summary>Status fields of <see cref="AssetPreservation"/> read by the dashboards: walkdown and G1–G10 (E1–E10 for E&amp;I; 9 and 10 only used by the instruments with Form Y3).</summary>
     public static readonly string[] Fields =
     [
         nameof(AssetPreservation.EmWalkdownStatus),
         nameof(AssetPreservation.G1Status), nameof(AssetPreservation.G2Status), nameof(AssetPreservation.G3Status), nameof(AssetPreservation.G4Status),
         nameof(AssetPreservation.G5Status), nameof(AssetPreservation.G6Status), nameof(AssetPreservation.G7Status), nameof(AssetPreservation.G8Status),
+        nameof(AssetPreservation.G9Status), nameof(AssetPreservation.G10Status),
     ];
 
     internal static readonly ChangeSource[] NotWork = [ChangeSource.Migration, ChangeSource.HistoryImport];
@@ -83,7 +84,7 @@ public sealed class StatusHistory
         }
         var parentIds = splitFrom.Values.Distinct().ToList();
         var parentCurrent = parentIds.Count == 0 ? [] : (await db.Preservations.AsNoTracking().Where(p => parentIds.Contains(p.AssetId)).ToListAsync(ct))
-            .ToDictionary(p => p.AssetId, p => (string?[])[p.EmWalkdownStatus, .. Enumerable.Range(1, 8).Select(p.GetGateStatus)]);
+            .ToDictionary(p => p.AssetId, p => (string?[])[p.EmWalkdownStatus, .. Enumerable.Range(1, GateSteps.Max).Select(p.GetGateStatus)]);
         return new StatusHistory(fromUtc, byField, created, splitFrom, parentCurrent);
     }
 

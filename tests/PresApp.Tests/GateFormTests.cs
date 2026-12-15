@@ -30,6 +30,8 @@ public sealed class GateFormTests : IClassFixture<TestApp>
     [InlineData(GateFormKind.Electrical, "GateForm_Electrical.docx", new[] { "UNIT", "SOURCE", "DATE", "SECTION", "DESCRIPTION", "DOCUMENTS_NO" })]
     // Form SR1: the header only (date, drawing, driver tag, data sheet and the checklist are written by hand).
     [InlineData(GateFormKind.ShaftRotation, "GateForm_ShaftRotation.docx", new[] { "SOURCE", "RECORD_NO", "DESCRIPTION", "TAG", "PROJECT_NO", "LOCATION" })]
+    // Form Y3 as the client wrote it: no tag description nor documents number.
+    [InlineData(GateFormKind.Instrumentation, "GateForm_Instrumentation.docx", new[] { "UNIT", "SOURCE", "RECORD_NO", "DATE", "SECTION", "WORKPACK" })]
     public void Built_in_templates_hold_every_field_of_the_client_form(GateFormKind kind, string resource, string[] fields)
     {
         var (name, content) = GateFormService.BuiltIn(kind);
@@ -233,7 +235,7 @@ public sealed class GateFormTests : IClassFixture<TestApp>
         var plantId = await app.WithDbAsync(db => db.Units.Where(u => u.Name == "Unit 39").Select(u => u.PlantId).FirstAsync());
         var (_, builtIn) = GateFormService.BuiltIn(GateFormKind.Mechanical);
         var withDocumentsNo = Edit(builtIn, body => body.Descendants<Text>().First(t => t.Text == "Record No. {{RECORD_NO}}").Text = "Record No. {{RECORD_NO}} {{DOCUMENTS_NO}}");
-        Assert.Contains("{{DOCUMENTS_NO}} is a field of the electrical form only", await ErrorAsync(await UploadAsync(plantId, withDocumentsNo, "mech.docx")));
+        Assert.Contains("{{DOCUMENTS_NO}} is a field of the electrical and instrumentation form only", await ErrorAsync(await UploadAsync(plantId, withDocumentsNo, "mech.docx")));
 
         // A template with the old {{UNIT_ID}} is no longer valid.
         var withUnitId = Edit(builtIn, body => body.Descendants<Text>().First(t => t.Text == "Record No. {{RECORD_NO}}").Text = "Record No. {{RECORD_NO}} {{UNIT_ID}}");
@@ -470,6 +472,110 @@ public sealed class GateFormTests : IClassFixture<TestApp>
     }
 
     // ------------------------------------------------------------------ shaft rotation ITR
+
+    [Fact]
+    public async Task Instrumentation_itr_is_for_the_instruments_with_ten_steps_with_its_own_source_and_record_no()
+    {
+        var unitId = await UnitAsync("Unit 32");
+        var instrument = await CreateAsync(unitId, "ElectricalInstrument", "Instrumentation", "32-PT-901");
+        var second = await CreateAsync(unitId, "ElectricalInstrument", "Instrumentation", "32-PT-902");
+        var motor = await CreateAsync(unitId, "ElectricalInstrument", "Electrical", "32-PM-901");
+        var pending = await CreateAsync(unitId, "ElectricalInstrument", "E&I", "32-JB-901");
+        object Row(Guid id, string? workPack = null) => new { assetId = id, recordNo = (string?)null, date = id == instrument ? "2026-12-14" : null, section = (string?)null, workPack };
+
+        var prepared = await PrepareAsync(admin, unitId, "Instrumentation", instrument, second, motor, pending);
+        Assert.Equal(2, prepared.GetProperty("rows").GetArrayLength());
+        Assert.Equal(["32-PM-901", "32-JB-901"], prepared.GetProperty("skipped").EnumerateArray().Select(s => s.GetProperty("tag").GetString()));
+        Assert.Equal("ITR-032-INST-001", prepared.GetProperty("rows")[0].GetProperty("recordNoNext").GetString());
+        // The instruments are not in the electrical form.
+        Assert.Equal(1, (await PrepareAsync(admin, unitId, "Electrical", instrument, motor)).GetProperty("rows").GetArrayLength());
+
+        try
+        {
+            // Without its own source, the mechanical one.
+            await SaveAsync("DOD-MECH-32", null);
+            Assert.Equal("DOD-MECH-32", (await PrepareAsync(admin, unitId, "Instrumentation", instrument)).GetProperty("source").GetString());
+            await SaveAsync("DOD-MECH-32", " DOD-INST-32 ");
+
+            var doc = await GenerateAsync(admin, unitId, "Instrumentation", Row(instrument), Row(second, "P&ID 32-01 rev 2"));
+            Assert.Equal(2, doc.Pages.Count);
+            Assert.Contains("UNIT 32 PRESERVATION CHECKLISTS AND ITRs", doc.Header);
+            Assert.Contains("Form Y3  |  Source: DOD-INST-32 Rev 01 | Appendix Y", doc.Pages[0]);
+            Assert.Contains("Record No. ITR-032-INST-001", doc.Pages[0]);
+            Assert.Contains("Date 14/12/2026", doc.Pages[0]);
+            Assert.Contains("System / circuit / section 32-PT-901", doc.Pages[0]);
+            Assert.Contains("Work pack / P&ID rev. ____", doc.Pages[0]);
+            Assert.Contains("Record No. ITR-032-INST-002", doc.Pages[1]);
+            Assert.Contains("Date ____", doc.Pages[1]);
+            Assert.Contains("Work pack / P&ID rev. P&ID 32-01 rev 2", doc.Pages[1]);
+            // The steps on paper are the ones on screen, in the same order.
+            static string Letters(string s) => new string(s.Where(char.IsLetter).ToArray()).ToLowerInvariant();
+            var page = Letters(doc.Pages[0]);
+            var at = -1;
+            foreach (var name in PresApp.Domain.Assets.GateSteps.InstrumentationNames)
+            {
+                var next = page.IndexOf(Letters(name), at + 1, StringComparison.Ordinal);
+                Assert.True(next > at, name);
+                at = next;
+            }
+        }
+        finally
+        {
+            await SaveAsync(null, null);
+        }
+
+        // The signed file counts on its last step, E10; E8 is not the last one of an instrument.
+        foreach (var (id, gate) in new[] { (instrument, 10), (second, 8), (motor, 8) })
+        {
+            var file = new ByteArrayContent(System.Text.Encoding.ASCII.GetBytes($"%PDF-1.7\n% {id}\n%%EOF\n"));
+            file.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+            var form = new MultipartFormDataContent { { file, "file", "signed.pdf" }, { new StringContent(JsonSerializer.Serialize(new[] { new { assetId = id, gate } })), "links" } };
+            Assert.Equal(HttpStatusCode.Created, (await admin.PostAsync("/api/documents", form)).StatusCode);
+        }
+        var response = await admin.PostAsJsonAsync($"/api/units/{unitId}/gate-forms/documentation", new { type = "ElectricalInstrument", assetIds = new[] { instrument, second, motor } });
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+        using var wb = new ClosedXML.Excel.XLWorkbook(new MemoryStream(await response.Content.ReadAsByteArrayAsync()));
+        Assert.Equal(["E8 / E10 signed file uploaded", "Yes", "No", "Yes"], Enumerable.Range(1, 4).Select(r => wb.Worksheet(1).Cell(r, 6).GetString()));
+
+        // Its template is only offered to the plant whose units have the form, and the sample uses one of those units.
+        var slots = (await admin.GetFromJsonAsync<JsonElement>("/api/gate-forms/templates")).EnumerateArray().Where(t => t.GetProperty("kind").GetString() == "Instrumentation").ToList();
+        Assert.Equal("31, 32, 41, 42", Assert.Single(slots).GetProperty("units").GetString());
+        var sample = await ReadAsync(await admin.GetByteArrayAsync($"/api/gate-forms/templates/{slots[0].GetProperty("plantId").GetInt32()}/Instrumentation/sample"));
+        Assert.Contains("UNIT 31 ", sample.Header);
+
+        async Task SaveAsync(string? mechanical, string? instrumentation)
+        {
+            var saved = await admin.PutAsJsonAsync($"/api/gate-forms/settings/{unitId}", new { mechanicalSource = mechanical, instrumentationSource = instrumentation });
+            Assert.True(saved.IsSuccessStatusCode, await saved.Content.ReadAsStringAsync());
+            Assert.Equal(instrumentation?.Trim(), (await saved.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("instrumentationSource").GetString());
+        }
+    }
+
+    [Fact]
+    public async Task An_instrumentation_template_can_add_the_description_and_the_documents_number_without_code()
+    {
+        var unitId = await UnitAsync("Unit 41");
+        var plantId = await app.WithDbAsync(db => db.Units.Where(u => u.Id == unitId).Select(u => u.PlantId).FirstAsync());
+        var instrument = await CreateAsync(unitId, "ElectricalInstrument", "Instrumentation", "41-PT-901");
+        var revised = Edit(GateFormService.BuiltIn(GateFormKind.Instrumentation).Content, body =>
+            body.Descendants<Text>().First(t => t.Text.Contains("{{WORKPACK}}")).Text = "Tag Description {{DESCRIPTION}} Documents number {{DOCUMENTS_NO}}");
+        var uploaded = await UploadAsync(plantId, revised, "Y3 rev 02.docx", "Instrumentation");
+        Assert.True(uploaded.IsSuccessStatusCode, await uploaded.Content.ReadAsStringAsync());
+        var version = (await uploaded.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("version").GetProperty("id").GetInt32();
+        (await admin.PostAsync($"/api/gate-forms/templates/{plantId}/Instrumentation/versions/{version}/activate", null)).EnsureSuccessStatusCode();
+        (await admin.PutAsJsonAsync($"/api/gate-forms/settings/{unitId}", new { electricalDocumentsNo = "ELEC-DOC", instrumentationDocumentsNo = "INST-DOC" })).EnsureSuccessStatusCode();
+        try
+        {
+            var doc = await GenerateAsync(admin, unitId, "Instrumentation", new { assetId = instrument, recordNo = (string?)null, date = (string?)null, section = (string?)null, workPack = (string?)null });
+            Assert.Contains("Tag Description Item 41-PT-901 Documents number INST-DOC", doc.Pages[0]);
+        }
+        finally
+        {
+            (await admin.PostAsync($"/api/gate-forms/templates/{plantId}/Instrumentation/built-in", null)).EnsureSuccessStatusCode();
+            (await admin.DeleteAsync($"/api/gate-forms/templates/{plantId}/Instrumentation/versions/{version}")).EnsureSuccessStatusCode();
+            (await admin.PutAsJsonAsync($"/api/gate-forms/settings/{unitId}", new { mechanicalSource = (string?)null })).EnsureSuccessStatusCode();
+        }
+    }
 
     [Fact]
     public async Task Shaft_rotation_itr_fills_the_header_and_counts_each_rotation_apart_from_the_gate_form_record_no()

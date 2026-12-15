@@ -145,6 +145,7 @@ export interface RegisterRow {
   discipline: string;
   priority: string | null;
   currentGate: string;
+  /** One status per gate the asset has: 8, or 10 for the instruments with Form Y3. */
   gates: (string | null)[];
   assetAvailability: string | null;
   preservationStatus: string | null;
@@ -170,7 +171,7 @@ export interface RegisterRow {
   documentsDone?: number;
   /** E&I register only: the item has a complete E7 IR / winding test sheet. */
   e7Tested?: boolean | null;
-  /** Documentation of each gate / step 1–8; null = no documentation row for that gate. */
+  /** Documentation of each gate (as many as gates); null = no documentation row for that gate. */
   gateDocuments?: (GateDocStatus | null)[] | null;
   /** The client's tag when this asset is one part of a split item (e.g. P-101A/B). */
   clientTag?: string | null;
@@ -347,6 +348,8 @@ export interface AssetProfile {
   electricalTest?: ElectricalTest | null;
   /** The client's tag when this asset is one part of a split item (e.g. P-101A/B). */
   clientTag?: string | null;
+  /** How many gates it has: 8, or 10 for the instruments with Form Y3. */
+  steps: number;
 }
 
 /** E7 electrical test of an asset (motors). Values by measure key; ratios (DAR, PI) calculated by the server per block key. */
@@ -593,8 +596,8 @@ export interface ActivityRow {
 export interface DisciplineRow {
   discipline: string;
   total: number;
-  /** Completed count of each activity, in the order of Dashboard.activities. */
-  done: number[];
+  /** Completed count of each activity, in the order of Dashboard.activities; null = a step this discipline does not have. */
+  done: (number | null)[];
   euPreserved: number;
   progressPct: number;
 }
@@ -882,8 +885,8 @@ export interface PipingTemplateInfo {
   notes: string[];
 }
 
-/** Printable form: gate G1–G8 (equipment and lines), gate E1–E8 (electrical motors) or the Shaft Rotation ITR (Form SR1). */
-export type GateFormKind = "Mechanical" | "Electrical" | "ShaftRotation";
+/** Printable form: gate G1–G8 (equipment and lines), gate E1–E8 (electrical motors), the instrumentation ITR (Form Y3, E1–E10) or the Shaft Rotation ITR (Form SR1). */
+export type GateFormKind = "Mechanical" | "Electrical" | "ShaftRotation" | "Instrumentation";
 
 /** Field markers a form template can hold (server: GateFormDocument). */
 export type GateFormField = "UNIT" | "SOURCE" | "RECORD_NO" | "DATE" | "SECTION" | "WORKPACK" | "DESCRIPTION" | "DOCUMENTS_NO" | "TAG" | "PROJECT_NO" | "LOCATION";
@@ -912,7 +915,7 @@ export interface GateFormPrepared {
   isBuiltIn: boolean;
   fields: GateFormField[];
   source: string | null;
-  /** Documents number of the unit (electrical form only). */
+  /** Documents number of the unit (electrical and instrumentation forms). */
   documentsNo: string | null;
   canSave: boolean;
   rows: GateFormRow[];
@@ -963,6 +966,12 @@ export interface GateFormUnitSetting {
   electricalSource: string | null;
   /** Documents number printed on every electrical form of the unit. */
   electricalDocumentsNo: string | null;
+  /** Source of the instrumentation ITR (Form Y3); null = the mechanical one. */
+  instrumentationSource: string | null;
+  /** Printed only if the instrumentation template in use has {{DOCUMENTS_NO}}. */
+  instrumentationDocumentsNo: string | null;
+  /** The instruments of the unit have the 10 steps of Form Y3. */
+  hasInstrumentationItr: boolean;
 }
 
 export interface GateFormTemplateVersion {

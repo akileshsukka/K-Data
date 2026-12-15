@@ -25,7 +25,7 @@ internal sealed class DocumentLinkConfiguration : IEntityTypeConfiguration<Docum
 {
     public void Configure(EntityTypeBuilder<DocumentLink> b)
     {
-        b.ToTable("DocumentLink", t => t.HasCheckConstraint("CK_DocumentLink_Gate", "[Gate] IS NULL OR [Gate] BETWEEN 1 AND 8"));
+        b.ToTable("DocumentLink", t => t.HasCheckConstraint("CK_DocumentLink_Gate", "[Gate] IS NULL OR [Gate] BETWEEN 1 AND 10"));
         b.HasKey(x => x.Id);
         b.Ignore(x => x.IsActive);
         b.Property(x => x.LinkedBy).HasMaxLength(256);

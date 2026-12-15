@@ -60,6 +60,9 @@ function docStatus(values: (GateDocStatus | null | undefined)[]): GateDocStatus 
   return values.find((v) => !!v) ?? null;
 }
 
+/** The longest list: parts with 8 and 10 steps show the 10. */
+const most = <T,>(lists: T[][]) => lists.reduce((a, b) => (b.length > a.length ? b : a));
+
 function merge(members: RegisterRow[]): RegisterRow {
   if (members.length === 1) return members[0];
   const [head] = members;
@@ -70,8 +73,8 @@ function merge(members: RegisterRow[]): RegisterRow {
     tag: head.clientTag ?? head.tag,
     description: text(members, (r) => r.description),
     currentGate: highestGate(pick((r) => r.currentGate)),
-    gates: head.gates.map((_, i) => status(pick((r) => r.gates[i]))),
-    gateDocuments: head.gateDocuments?.map((_, i) => docStatus(pick((r) => r.gateDocuments?.[i]))) ?? head.gateDocuments,
+    gates: most(pick((r) => r.gates)).map((_, i) => status(pick((r) => r.gates[i]))),
+    gateDocuments: head.gateDocuments && most(pick((r) => r.gateDocuments ?? [])).map((_, i) => docStatus(pick((r) => r.gateDocuments?.[i]))),
     assetAvailability: status(pick((r) => r.assetAvailability)),
     preservationStatus: status(pick((r) => r.preservationStatus)),
     thirdPartyInspection: status(pick((r) => r.thirdPartyInspection)),

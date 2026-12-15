@@ -174,7 +174,7 @@ public sealed partial class SharePointImporter(PresAppDbContext db, AuditContext
             }
             if (plants.SelectMany(p => p.Units).Any(u => u.Name.Equals(unitName, StringComparison.OrdinalIgnoreCase))) continue;
             var number = int.TryParse(DigitsRegex().Match(unitName).Value, out var n) ? n : 0;
-            plant.Units.Add(new Unit { Name = unitName, Number = number });
+            plant.Units.Add(new Unit { Name = unitName, Number = number, HasInstrumentationItr = Seeding.SeedData.InstrumentationItrUnits.Contains(number) });
             report.Flag("New unit", null, "Unit", unitName, "Unit not in the catalog: created without Simpro id.");
         }
         return plants.SelectMany(p => p.Units).ToDictionary(u => u.Name, StringComparer.OrdinalIgnoreCase);

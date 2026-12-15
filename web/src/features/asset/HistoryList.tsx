@@ -7,10 +7,10 @@ const sourceLabel: Record<string, string> = {
   App: "App", Bulk: "Bulk edit", Excel: "Excel upload", Migration: "Migration", HistoryImport: "Imported history", Simpro: "Simpro", System: "System", Onboarding: "Initial load",
 };
 
-/** Who changed what and when, newest first. `type`: the asset type, so an E&I item reads E1–E8 instead of G1–G8. */
+/** Who changed what and when, newest first. `type`: the asset type, so an E&I item reads E1, E2… instead of G1–G8. */
 export function HistoryList({ entries, showAsset = false, type }: { entries: HistoryEntry[]; showAsset?: boolean; type?: string }) {
   const electrical = type === "ElectricalInstrument";
-  const label = (e: HistoryEntry) => (electrical ? e.label.replace(/^G([1-8]) (Status|Comments)$/, "E$1 $2") : e.label);
+  const label = (e: HistoryEntry) => (electrical ? e.label.replace(/^G(\d+) (Status|Comments)$/, "E$1 $2") : e.label);
   const value = (e: HistoryEntry, v: string | null) => (v !== null && e.field === "CurrentGate" ? gateText(v, type) : v);
   if (entries.length === 0) return <p className="text-muted">No changes recorded yet.</p>;
   return (

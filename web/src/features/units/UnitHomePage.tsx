@@ -248,7 +248,7 @@ export function KeyFigures({ d, unitId }: { d: Dashboard; unitId?: number }) {
     return (
       <>
         <Stat label={names.tags} value={d.totalTags} detail={names.detail} to={to("ei-tags")} register={register} />
-        <Stat label="Preserved" value={d.preserved} detail="Steps E1–E7 completed (E8 not needed)" emphasis to={to("ei-preserved")} register={register} />
+        <Stat label="Preserved" value={d.preserved} detail={preservedDetail(d)} emphasis to={to("ei-preserved")} register={register} />
         <Stat label="On hold" value={d.totalHold} detail="By hold category" to={to("ei-hold")} register={register} />
         <Stat label="Not applicable" value={d.totalNotApplicable} detail="By N/A category" to={to("ei-na")} register={register} />
         <Stat label="Available" value={d.availableForPreservation} detail="Tags minus categories" to={to("ei-available")} register={register} />
@@ -267,7 +267,13 @@ export function KeyFigures({ d, unitId }: { d: Dashboard; unitId?: number }) {
   );
 }
 
-/** Discipline-wise status table, one column per activity (Walkdown, G1–G4 or E1–E8). Also used by the PDF export. */
+/** When an E&I item counts as preserved. The instruments with Form Y3 (steps E9 and E10) need their 10 steps. */
+function preservedDetail(d: Dashboard) {
+  if (!d.activities.some((a) => a.code === "E10")) return "Steps E1–E7 completed (E8 not needed)";
+  return d.part === "instrumentation" ? "The 10 steps of Form Y3 closed" : "Electrical: E1–E7. Instruments: the 10 steps of Form Y3";
+}
+
+/** Discipline-wise status table, one column per activity (Walkdown, G1–G4, E1–E8 or E1–E10). Also used by the PDF export. */
 export function DisciplineTable({ rows, activities, className = "" }: { rows: Dashboard["disciplines"]; activities: ActivityRow[]; className?: string }) {
   const headers = ["Discipline", "Total tags", ...activities.map((a) => a.code), "EU preserved", "Overall progress"];
   return (
@@ -284,7 +290,7 @@ export function DisciplineTable({ rows, activities, className = "" }: { rows: Da
           <tr key={r.discipline} className="border-b border-line last:border-0">
             <td className="px-3 py-2.5 font-semibold text-ink">{r.discipline}</td>
             {[r.total, ...r.done, r.euPreserved].map((n, i) => (
-              <td key={i} className="px-3 py-2.5 text-right tabular-nums">{n}</td>
+              <td key={i} className="px-3 py-2.5 text-right tabular-nums">{n ?? <span className="text-muted" title="This discipline does not have this step">—</span>}</td>
             ))}
             <td className="px-3 py-2.5">
               <div className="flex items-center justify-end gap-2">

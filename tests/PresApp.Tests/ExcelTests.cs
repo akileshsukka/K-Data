@@ -103,7 +103,18 @@ public sealed class ExcelTests : IClassFixture<TestApp>
         Assert.DoesNotContain("{DATE}", table.Worksheet.Cell("B2").GetString());
         Assert.Equal(["31-V-1", "31-P-2", "31-JB-3"], table.DataRange.Rows().Select(r => r.Field("EQUIP NO").GetString()));
         Assert.Equal("Key", table.HeadersRow().LastCell().GetString());
-        Assert.True(table.Worksheet.Column(table.HeadersRow().LastCell().Address.ColumnNumber).IsHidden);
+        var key = table.HeadersRow().LastCell().Address.ColumnNumber;
+        Assert.True(table.Worksheet.Column(key).IsHidden);
+        // 15 empty columns after the Key stay visible and the rest are hidden: a usable horizontal scrollbar.
+        Assert.All(Enumerable.Range(key + 1, 15), c => Assert.False(table.Worksheet.Column(c).IsHidden));
+        // ClosedXML does not read back a hidden block that ends at XFD: the file itself is checked.
+        using (var zip = new System.IO.Compression.ZipArchive(new MemoryStream(bytes)))
+        {
+            var sheets = zip.Entries.Where(e => e.FullName.StartsWith("xl/worksheets/sheet", StringComparison.Ordinal))
+                .Select(e => new StreamReader(e.Open()).ReadToEnd());
+            Assert.Contains(sheets, x => System.Text.RegularExpressions.Regex.IsMatch(x,
+                $"<(x:)?col min=\"{key + 16}\" max=\"{XLHelper.MaxColumnNumber}\"[^>]*hidden=\"1\""));
+        }
         Assert.True(table.DataRange.Rows().Last().WorksheetRow().IsHidden);   // Electrical rows hidden by the filter
         Assert.True(table.DataRange.Rows().First().Field("Category").HasFormula);
         Assert.Equal(XLWorksheetVisibility.VeryHidden, wb.Worksheet("_meta").Visibility);

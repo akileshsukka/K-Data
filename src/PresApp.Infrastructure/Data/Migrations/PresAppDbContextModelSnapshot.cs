@@ -216,6 +216,14 @@ namespace PresApp.Infrastructure.Data.Migrations
                         .HasMaxLength(255)
                         .HasColumnType("nvarchar(255)");
 
+                    b.Property<string>("G10Comments")
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)");
+
+                    b.Property<string>("G10Status")
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
                     b.Property<string>("G1BulkLiquidDrained")
                         .HasMaxLength(255)
                         .HasColumnType("nvarchar(255)");
@@ -312,6 +320,14 @@ namespace PresApp.Infrastructure.Data.Migrations
                         .HasMaxLength(255)
                         .HasColumnType("nvarchar(255)");
 
+                    b.Property<string>("G9Comments")
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)");
+
+                    b.Property<string>("G9Status")
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
                     b.Property<DateOnly?>("LastFieldActionDate")
                         .HasColumnType("date");
 
@@ -391,6 +407,8 @@ namespace PresApp.Infrastructure.Data.Migrations
 
                     b.HasIndex("DashboardCategoryId");
 
+                    b.HasIndex("G10Status");
+
                     b.HasIndex("G1Status");
 
                     b.HasIndex("G2Status");
@@ -406,6 +424,8 @@ namespace PresApp.Infrastructure.Data.Migrations
                     b.HasIndex("G7Status");
 
                     b.HasIndex("G8Status");
+
+                    b.HasIndex("G9Status");
 
                     b.ToTable("AssetPreservation", (string)null);
                 });
@@ -706,7 +726,7 @@ namespace PresApp.Infrastructure.Data.Migrations
 
                     b.ToTable("GateDocumentation", null, t =>
                         {
-                            t.HasCheckConstraint("CK_GateDocumentation_Gate", "[Gate] BETWEEN 1 AND 8");
+                            t.HasCheckConstraint("CK_GateDocumentation_Gate", "[Gate] BETWEEN 1 AND 10");
                         });
                 });
 
@@ -1064,6 +1084,9 @@ namespace PresApp.Infrastructure.Data.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<bool>("HasInstrumentationItr")
+                        .HasColumnType("bit");
+
                     b.Property<bool>("IsActive")
                         .HasColumnType("bit");
 
@@ -1193,7 +1216,7 @@ namespace PresApp.Infrastructure.Data.Migrations
 
                     b.ToTable("DocumentLink", null, t =>
                         {
-                            t.HasCheckConstraint("CK_DocumentLink_Gate", "[Gate] IS NULL OR [Gate] BETWEEN 1 AND 8");
+                            t.HasCheckConstraint("CK_DocumentLink_Gate", "[Gate] IS NULL OR [Gate] BETWEEN 1 AND 10");
                         });
                 });
 
@@ -1454,6 +1477,14 @@ namespace PresApp.Infrastructure.Data.Migrations
                         .HasColumnType("nvarchar(200)");
 
                     b.Property<string>("ElectricalSource")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("InstrumentationDocumentsNo")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("InstrumentationSource")
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
 

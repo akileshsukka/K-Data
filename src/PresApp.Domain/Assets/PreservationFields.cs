@@ -131,7 +131,7 @@ public static class PreservationFields
             new(nameof(AssetPreservation.G6CleaningMethod), "G6 - Cleaning Method", SectionGates, FieldKind.Text, p, null, Short, Permissions.GatesEdit, Gate: 6),
         };
 
-        for (var g = 1; g <= 8; g++)
+        for (var g = 1; g <= GateSteps.Max; g++)
         {
             list.Add(new($"G{g}Status", $"G{g} Status", SectionGates, FieldKind.Choice, p, OptionSetKeys.GateStatus, Short, Permissions.GatesEdit, Gate: g));
             list.Add(new($"G{g}Comments", $"G{g} Comments", SectionGates, FieldKind.LongText, p, null, Long, Permissions.GatesEdit, Gate: g));

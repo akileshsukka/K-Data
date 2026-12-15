@@ -21,7 +21,11 @@ public static class FieldValues
         var key = ValueNormalizer.ListKey(text ?? "");
         if (key is "new" or "") return true;
         if (key == "removedfromsite") { gate = CurrentGate.RemovedFromSite; return true; }
-        if (key.Length == 2 && key[0] == 'g' && key[1] is >= '1' and <= '8') { gate = (CurrentGate)(key[1] - '0'); return true; }
+        if (key.Length is 2 or 3 && key[0] == 'g' && int.TryParse(key[1..], NumberStyles.None, CultureInfo.InvariantCulture, out var g) && g is >= 1 and <= GateSteps.Max)
+        {
+            gate = (CurrentGate)g;
+            return true;
+        }
         return false;
     }
 

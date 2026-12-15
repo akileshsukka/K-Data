@@ -13,6 +13,7 @@ const kindLabel = {
   Mechanical: "Mechanical (G1–G8) · Equipment and Pipeline registers",
   Electrical: "Electrical motors (E1–E8) · E&I register",
   ShaftRotation: "Shaft rotation ITR (Form SR1) · Equipment register, disciplines with shaft rotation",
+  Instrumentation: "Instrumentation ITR (Form Y3, E1–E10) · E&I register, instruments of the units shown",
 } as const;
 
 const markers: [string, string][] = [
@@ -23,7 +24,7 @@ const markers: [string, string][] = [
   ["{{SECTION}}", "Tag or line number (required)"],
   ["{{WORKPACK}}", "Work pack / P&ID rev."],
   ["{{DESCRIPTION}}", "Tag description (from the asset)"],
-  ["{{DOCUMENTS_NO}}", "Documents number of the unit (below) · electrical form only"],
+  ["{{DOCUMENTS_NO}}", "Documents number of the unit (below) · electrical and instrumentation forms only"],
   ["{{TAG}}", "Tag number (required) · shaft rotation ITR only"],
   ["{{PROJECT_NO}}", "Project number of the plant (below) · shaft rotation ITR only"],
   ["{{LOCATION}}", "Plant and unit, Habshan 5 / Unit 541 · shaft rotation ITR only"],
@@ -33,6 +34,8 @@ const markers: [string, string][] = [
 export function GateFormsPage() {
   const settings = useQuery({ queryKey: ["gate-form-settings"], queryFn: ({ signal }) => api<GateFormUnitSetting[]>("/api/gate-forms/settings", { signal }) });
   const templates = useQuery({ queryKey: ["gate-form-templates"], queryFn: ({ signal }) => api<GateFormTemplateSlot[]>("/api/gate-forms/templates", { signal }) });
+  // The client's Form Y3 has no documents number: its box appears once a template with that field is uploaded.
+  const instrumentDocs = templates.data?.some((t) => t.kind === "Instrumentation" && [t.fields, ...t.versions.map((v) => v.fields)].some((f) => f.includes("DOCUMENTS_NO"))) ?? false;
   const plants = useQuery({ queryKey: ["gate-form-plants"], queryFn: ({ signal }) => api<GateFormPlantSetting[]>("/api/gate-forms/plants", { signal }) });
 
   return (
@@ -55,13 +58,13 @@ export function GateFormsPage() {
 
       <section className="mt-6 rounded-lg border border-line bg-panel">
         <h2 className="px-5 pt-5 text-xl font-semibold">Values of each unit</h2>
-        <p className="px-5 pt-1 text-muted">Printed on every form of the unit. The mechanical source is also the DNV doc. of the shaft rotation ITR. The electrical form left empty uses the mechanical source (the same source document). The documents number is only on the electrical form, the same for every motor of the unit. A unit without a source or documents number can still print its forms, with them left empty, after a warning.</p>
+        <p className="px-5 pt-1 text-muted">Printed on every form of the unit. The mechanical source is also the DNV doc. of the shaft rotation ITR. The electrical and instrumentation sources left empty use the mechanical one (the same source document). The instrumentation source is only for the units whose instruments have Form Y3 (10 steps). The documents number is the same for every motor of the unit. A unit without a source or documents number can still print its forms, with them left empty, after a warning.</p>
         <div className="mt-3 overflow-x-auto">
-          <table className="w-full min-w-[52rem] text-left">
+          <table className="w-full min-w-[64rem] text-left">
             <thead className="text-sm text-muted">
-              <tr>{["Unit", "Source – mechanical form", "Source – electrical form (empty: the mechanical one)", "Documents number – electrical form", ""].map((h) => <th key={h} className="border-y border-line px-4 py-2.5 font-semibold">{h}</th>)}</tr>
+              <tr>{["Unit", "Source – mechanical form", "Source – electrical form (empty: the mechanical one)", "Documents number – electrical form", "Source – instrumentation ITR (empty: the mechanical one)", ...(instrumentDocs ? ["Documents number – instrumentation ITR"] : []), ""].map((h) => <th key={h} className="border-y border-line px-4 py-2.5 font-semibold">{h}</th>)}</tr>
             </thead>
-            <tbody>{settings.data?.map((s) => <SettingRow key={s.unitId} s={s} />)}</tbody>
+            <tbody>{settings.data?.map((s) => <SettingRow key={s.unitId} s={s} instrumentDocs={instrumentDocs} />)}</tbody>
           </table>
         </div>
       </section>
@@ -73,7 +76,7 @@ export function GateFormsPage() {
         <p className="mt-1 max-w-4xl text-muted">
           A template is the client's Word form with markers where the app writes the values; everything else (fonts, colours, tables, logo) is printed as it is.
           To change one, download the template in use, edit it in Word, keep the markers and upload it. It is checked and kept as a new version:
-          download its sample, then activate it. Headers and footers can only hold <code>{"{{UNIT}}"}</code>, <code>{"{{SOURCE}}"}</code>, on the electrical form <code>{"{{DOCUMENTS_NO}}"}</code>
+          download its sample, then activate it. Headers and footers can only hold <code>{"{{UNIT}}"}</code>, <code>{"{{SOURCE}}"}</code>, on the electrical and instrumentation forms <code>{"{{DOCUMENTS_NO}}"}</code>
           and on the shaft rotation ITR <code>{"{{PROJECT_NO}}"}</code> and <code>{"{{LOCATION}}"}</code>.
         </p>
         <dl className="mt-3 grid max-w-3xl grid-cols-[auto_1fr] gap-x-4 gap-y-0.5 text-sm">
@@ -205,13 +208,21 @@ function PlantRow({ p }: { p: GateFormPlantSetting }) {
   );
 }
 
-function SettingRow({ s }: { s: GateFormUnitSetting }) {
+const unitValues = (s: GateFormUnitSetting) => ({
+  mechanicalSource: s.mechanicalSource ?? "",
+  electricalSource: s.electricalSource ?? "",
+  electricalDocumentsNo: s.electricalDocumentsNo ?? "",
+  instrumentationSource: s.instrumentationSource ?? "",
+  instrumentationDocumentsNo: s.instrumentationDocumentsNo ?? "",
+});
+
+function SettingRow({ s, instrumentDocs }: { s: GateFormUnitSetting; instrumentDocs: boolean }) {
   const toast = useToast();
   const queryClient = useQueryClient();
-  const initial = { mechanicalSource: s.mechanicalSource ?? "", electricalSource: s.electricalSource ?? "", electricalDocumentsNo: s.electricalDocumentsNo ?? "" };
+  const initial = unitValues(s);
   const [v, setV] = useState(initial);
-  useEffect(() => setV({ mechanicalSource: s.mechanicalSource ?? "", electricalSource: s.electricalSource ?? "", electricalDocumentsNo: s.electricalDocumentsNo ?? "" }), [s]);
-  const dirty = v.mechanicalSource !== initial.mechanicalSource || v.electricalSource !== initial.electricalSource || v.electricalDocumentsNo !== initial.electricalDocumentsNo;
+  useEffect(() => setV(unitValues(s)), [s]);
+  const dirty = (Object.keys(initial) as (keyof typeof initial)[]).some((k) => v[k] !== initial[k]);
   const save = useMutation({
     mutationFn: () => api<GateFormUnitSetting>(`/api/gate-forms/settings/${s.unitId}`, { method: "PUT", body: v }),
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["gate-form-settings"] }); toast(`${s.unitName} saved`); },
@@ -223,6 +234,16 @@ function SettingRow({ s }: { s: GateFormUnitSetting }) {
       <td className="px-4 py-2.5"><TextInput value={v.mechanicalSource} placeholder="Not set" onChange={(e) => setV({ ...v, mechanicalSource: e.target.value })} /></td>
       <td className="px-4 py-2.5"><TextInput value={v.electricalSource} placeholder={v.mechanicalSource.trim() ? `Mechanical: ${v.mechanicalSource.trim()}` : "Not set"} title="Left empty, the electrical form prints the mechanical source" onChange={(e) => setV({ ...v, electricalSource: e.target.value })} /></td>
       <td className="px-4 py-2.5"><TextInput value={v.electricalDocumentsNo} placeholder="Not set" title="Printed on every electrical form of the unit; the mechanical form has no documents number" onChange={(e) => setV({ ...v, electricalDocumentsNo: e.target.value })} /></td>
+      <td className="px-4 py-2.5">
+        {s.hasInstrumentationItr
+          ? <TextInput value={v.instrumentationSource} placeholder={v.mechanicalSource.trim() ? `Mechanical: ${v.mechanicalSource.trim()}` : "Not set"} title="Left empty, the instrumentation ITR prints the mechanical source" onChange={(e) => setV({ ...v, instrumentationSource: e.target.value })} />
+          : <span className="text-sm text-muted" title="The instruments of this unit have 8 steps and no Form Y3">—</span>}
+      </td>
+      {instrumentDocs && (
+        <td className="px-4 py-2.5">
+          {s.hasInstrumentationItr && <TextInput value={v.instrumentationDocumentsNo} placeholder="Not set" onChange={(e) => setV({ ...v, instrumentationDocumentsNo: e.target.value })} />}
+        </td>
+      )}
       <td className="px-4 py-2.5 text-right"><Button variant="secondary" busy={save.isPending} disabled={!dirty} onClick={() => save.mutate()}>Save</Button></td>
     </tr>
   );

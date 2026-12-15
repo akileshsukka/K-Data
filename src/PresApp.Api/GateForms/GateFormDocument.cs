@@ -24,7 +24,7 @@ public sealed record GateFormMarker(string Name, string Label, bool PerUnit, str
 /// <item>The body is repeated once per asset, each copy starting on a new page.</item>
 /// <item>Headers and footers are shared by every page, so they may only hold the unit's markers (<c>{{UNIT}}</c>, <c>{{SOURCE}}</c>,
 /// <c>{{DOCUMENTS_NO}}</c>, <c>{{PROJECT_NO}}</c>, <c>{{LOCATION}}</c>).</item>
-/// <item>A field of some forms only (<c>{{DOCUMENTS_NO}}</c>: electrical; <c>{{TAG}}</c>: shaft rotation) is refused in a template
+/// <item>A field of some forms only (<c>{{DOCUMENTS_NO}}</c>: electrical and instrumentation; <c>{{TAG}}</c>: shaft rotation) is refused in a template
 /// of another form.</item>
 /// <item>A marker may be split by Word into several pieces of text (spelling marks, partial formatting): it is still found,
 /// and the value takes the formatting of its first character.</item>
@@ -45,7 +45,7 @@ public static partial class GateFormDocument
     public const string ProjectNo = "PROJECT_NO";
     public const string Location = "LOCATION";
 
-    private static readonly GateFormKind[] GateForms = [GateFormKind.Mechanical, GateFormKind.Electrical];
+    private static readonly GateFormKind[] GateForms = [GateFormKind.Mechanical, GateFormKind.Electrical, GateFormKind.Instrumentation];
     private static readonly GateFormKind[] ShaftRotationOnly = [GateFormKind.ShaftRotation];
 
     public static readonly IReadOnlyList<GateFormMarker> Markers =
@@ -57,7 +57,7 @@ public static partial class GateFormDocument
         new(Section, "System / circuit / section (tag or line number)", false, new string('_', 18), GateForms),
         new(WorkPack, "Work pack / P&ID rev.", false, new string('_', 18), GateForms),
         new(Description, "Tag description", false, new string('_', 18)),
-        new(DocumentsNo, "Documents number of the unit", true, new string('_', 22), [GateFormKind.Electrical]),
+        new(DocumentsNo, "Documents number of the unit", true, new string('_', 22), [GateFormKind.Electrical, GateFormKind.Instrumentation]),
         new(Tag, "Tag number", false, "", ShaftRotationOnly),
         new(ProjectNo, "Project number of the plant", true, "", ShaftRotationOnly),
         new(Location, "Plant and unit, e.g. Habshan 5 / Unit 541", true, "", ShaftRotationOnly),

@@ -26,6 +26,8 @@ internal sealed class GateFormUnitSettingConfiguration : IEntityTypeConfiguratio
         b.Property(x => x.MechanicalSource).HasMaxLength(GateFormEntry.TextMaxLength);
         b.Property(x => x.ElectricalSource).HasMaxLength(GateFormEntry.TextMaxLength);
         b.Property(x => x.ElectricalDocumentsNo).HasMaxLength(GateFormEntry.TextMaxLength);
+        b.Property(x => x.InstrumentationSource).HasMaxLength(GateFormEntry.TextMaxLength);
+        b.Property(x => x.InstrumentationDocumentsNo).HasMaxLength(GateFormEntry.TextMaxLength);
         b.HasOne(x => x.Unit).WithOne().HasForeignKey<GateFormUnitSetting>(x => x.UnitId);
     }
 }

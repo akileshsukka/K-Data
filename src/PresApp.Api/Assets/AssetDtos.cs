@@ -6,7 +6,8 @@ public sealed record UnitRef(int Id, string Name, int Number, string Plant);
 /// <summary>One row of a register table (light: only what the table shows and filters on).
 /// DocumentsPending / DocumentsDone: gate documents still pending / received or not applicable.
 /// E7Tested (E&amp;I register only): the item has a complete E7 IR / winding test sheet; null on the other registers.
-/// GateDocuments: documentation of each gate / step 1–8 (Pending, Received, NotApplicable; null = no documentation row for that gate).</summary>
+/// Gates: one status per gate the asset has, 8 or the 10 steps of the instruments with Form Y3 (GateSteps).
+/// GateDocuments: documentation of each of those gates (Pending, Received, NotApplicable; null = no documentation row for that gate).</summary>
 public sealed record RegisterRow(
     Guid Id, string Code, string? Tag, string? Description, string Discipline, string? Priority,
     string CurrentGate, IReadOnlyList<string?> Gates, string? AssetAvailability, string? PreservationStatus,
@@ -24,14 +25,14 @@ public sealed record LineInfo(decimal? SizeIn, string? PipeSpec, string? Pressur
 public sealed record GateDocDto(int Gate, string Status, DateOnly? ReceivedOn, string? Reference, string? Note, string UpdatedBy, DateTime UpdatedAtUtc);
 public sealed record GroupRefDto(int Id, string Code, string Name, string Type);
 
-/// <summary>Everything the asset profile shows. Field values are strings keyed by field key.</summary>
+/// <summary>Everything the asset profile shows. Field values are strings keyed by field key. Steps: how many gates it has (GateSteps).</summary>
 public sealed record AssetProfile(
     Guid Id, string Code, string Type, NamedRef Discipline, UnitRef Unit, bool IsActive, Guid? SimproFlangeId,
     string CurrentGate, string SuggestedCurrentGate, IReadOnlyDictionary<string, string?> Values,
     IReadOnlyList<GateDocDto> GateDocuments, IReadOnlyList<GroupRefDto> Groups,
     DateTime? PreservedAtUtc, string? PreservedBy, string UpdatedBy, DateTime UpdatedAtUtc,
     AssetCategoryDto? DashboardCategory = null, LineNumberCheck? LineNumberCheck = null, ElectricalTestDto? ElectricalTest = null,
-    string? ClientTag = null);
+    string? ClientTag = null, int Steps = Domain.Assets.GateSteps.Standard);
 
 /// <summary>
 /// E7 electrical test of an asset: values by measure key, calculated DAR / PI ratios by block key, required values still missing.

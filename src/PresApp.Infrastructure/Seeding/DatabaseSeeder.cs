@@ -207,7 +207,11 @@ public sealed class DatabaseSeeder(PresAppDbContext db, ILogger<DatabaseSeeder> 
             }
             foreach (var (unitName, number, unitId) in units.Where(u => !unitNames.Contains(u.Unit)))
             {
-                plant.Units.Add(new Unit { Name = unitName, Number = number, SimproLocationId = unitId });
+                plant.Units.Add(new Unit
+                {
+                    Name = unitName, Number = number, SimproLocationId = unitId,
+                    HasInstrumentationItr = SeedData.InstrumentationItrUnits.Contains(number)
+                });
             }
         }
     }

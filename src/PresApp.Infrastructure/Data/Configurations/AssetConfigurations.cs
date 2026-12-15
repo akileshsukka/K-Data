@@ -63,7 +63,7 @@ internal sealed class AssetPreservationConfiguration : IEntityTypeConfiguration<
                      nameof(AssetPreservation.CurrentActivity), nameof(AssetPreservation.N2BlanketStatus),
                      nameof(AssetPreservation.G1BulkLiquidDrained), nameof(AssetPreservation.G5PositiveMechIsolation),
                      nameof(AssetPreservation.G6CleaningMethod),
-                     "G1Status", "G2Status", "G3Status", "G4Status", "G5Status", "G6Status", "G7Status", "G8Status"
+                     "G1Status", "G2Status", "G3Status", "G4Status", "G5Status", "G6Status", "G7Status", "G8Status", "G9Status", "G10Status"
                  })
         {
             b.Property(name).HasMaxLength(AssetPreservation.ShortText);
@@ -74,7 +74,7 @@ internal sealed class AssetPreservationConfiguration : IEntityTypeConfiguration<
                      nameof(AssetPreservation.PreservationRemarks), nameof(AssetPreservation.RemarksAdnoc),
                      nameof(AssetPreservation.EmComments), nameof(AssetPreservation.Response),
                      nameof(AssetPreservation.CurrentStatusAdnoc),
-                     "G1Comments", "G2Comments", "G3Comments", "G4Comments", "G5Comments", "G6Comments", "G7Comments", "G8Comments"
+                     "G1Comments", "G2Comments", "G3Comments", "G4Comments", "G5Comments", "G6Comments", "G7Comments", "G8Comments", "G9Comments", "G10Comments"
                  })
         {
             b.Property(name).HasMaxLength(AssetPreservation.LongText);
@@ -86,7 +86,7 @@ internal sealed class AssetPreservationConfiguration : IEntityTypeConfiguration<
 
         b.Property(x => x.PreservedBy).HasMaxLength(256);
         b.HasIndex(x => x.CurrentGate);
-        for (var g = 1; g <= 8; g++) b.HasIndex($"G{g}Status");
+        for (var g = 1; g <= GateSteps.Max; g++) b.HasIndex($"G{g}Status");
     }
 }
 
@@ -94,7 +94,7 @@ internal sealed class GateDocumentationConfiguration : IEntityTypeConfiguration<
 {
     public void Configure(EntityTypeBuilder<GateDocumentation> b)
     {
-        b.ToTable("GateDocumentation", t => t.HasCheckConstraint("CK_GateDocumentation_Gate", "[Gate] BETWEEN 1 AND 8"));
+        b.ToTable("GateDocumentation", t => t.HasCheckConstraint("CK_GateDocumentation_Gate", "[Gate] BETWEEN 1 AND 10"));
         b.HasKey(x => x.Id);
         b.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
         b.Property(x => x.Reference).HasMaxLength(255);

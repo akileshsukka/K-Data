@@ -3,14 +3,13 @@ import { ApiError } from "../../api/client";
 import type { AssetProfile, SearchHit } from "../../api/types";
 import { AssetSearch } from "../../components/AssetSearch";
 import { Button } from "../../components/Button";
-import { gatePrefix } from "../../components/GateStatus";
+import { gatePrefix, isInstrumentationItr } from "../../components/GateStatus";
 import { Dialog } from "../../components/Dialog";
 import { Field, TextInput } from "../../components/Field";
 import { useToast } from "../../components/Toast";
 import { MAX_FILE_MB, formatSize, useUploadDocument, type UploadInput } from "./useDocuments";
 
 const ACCEPT = "application/pdf,.pdf,image/jpeg,image/png,image/heic,image/heif,image/webp,.jpg,.jpeg,.png,.heic,.heif,.webp";
-const GATES = [1, 2, 3, 4, 5, 6, 7, 8];
 
 /**
  * Upload a signed PDF or a photo of a signed sheet. It can cover several gates of this asset and, when one
@@ -35,6 +34,7 @@ function UploadForm({ asset, initialGates, onClose }: { asset: AssetProfile; ini
   const upload = useUploadDocument();
   const [file, setFile] = useState<File | null>(null);
   const [gates, setGates] = useState<number[]>(initialGates);
+  const all = Array.from({ length: asset.steps }, (_, i) => i + 1);
   const [others, setOthers] = useState<SearchHit[]>([]);
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -49,7 +49,7 @@ function UploadForm({ asset, initialGates, onClose }: { asset: AssetProfile; ini
     setFile(f);
   }
 
-  const toggle = (g: number) => setGates((cur) => (cur.includes(g) ? cur.filter((x) => x !== g) : [...cur, g].sort()));
+  const toggle = (g: number) => setGates((cur) => (cur.includes(g) ? cur.filter((x) => x !== g) : [...cur, g].sort((a, b) => a - b)));
 
   async function submit() {
     if (!file) { setError("Choose a PDF or a photo."); return; }
@@ -79,7 +79,7 @@ function UploadForm({ asset, initialGates, onClose }: { asset: AssetProfile; ini
       <fieldset>
         <legend className="text-sm font-semibold text-ink">Gates of {asset.values.Tag ?? asset.code} it covers</legend>
         <div className="mt-1 flex flex-wrap gap-1.5">
-          {GATES.map((g) => (
+          {all.map((g) => (
             <button
               key={g}
               type="button"
@@ -90,6 +90,12 @@ function UploadForm({ asset, initialGates, onClose }: { asset: AssetProfile; ini
               {gatePrefix(asset.type)}{g}
             </button>
           ))}
+          {/* Form Y3: one signed document usually covers every step. */}
+          {isInstrumentationItr(asset.steps) && (
+            <Button variant="quiet" onClick={() => setGates(gates.length === all.length ? [] : all)}>
+              {gates.length === all.length ? "Clear" : "All steps"}
+            </Button>
+          )}
         </div>
         <p className="mt-1 text-sm text-muted">
           {gates.length ? "Each selected gate is marked as documentation Received (you can change it afterwards)." : "No gate selected: a general document of the asset."}

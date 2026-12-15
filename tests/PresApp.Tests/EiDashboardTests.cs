@@ -189,8 +189,8 @@ public sealed class EiDashboardTests : IClassFixture<TestApp>
         var mixed = await CreateEiAsync(unitId, "42-JB-1", "E&I");
         var instruments = new[] { await CreateEiAsync(unitId, "42-PT-1", "Instrumentation"), await CreateEiAsync(unitId, "42-PT-2", "Instrumentation"),
             await CreateEiAsync(unitId, "42-TT-1", "Instrumentation") };
-        // Preserved: both motors (electrical 2 of 3) and one instrument (1 of 3).
-        foreach (var id in motors.Append(instruments[0])) await PatchAsync(id, [.. Enumerable.Range(1, 7).Select(g => ($"G{g}Status", "Completed"))]);
+        // Preserved: both motors (electrical 2 of 3, E1–E7) and one instrument (1 of 3; unit 42 has Form Y3: its 10 steps).
+        foreach (var id in motors.Append(instruments[0])) await PatchAsync(id, [.. Enumerable.Range(1, id == instruments[0] ? 10 : 7).Select(g => ($"G{g}Status", "Completed"))]);
 
         var electrical = await DashboardAsync(unitId, "electrical");
         Assert.Equal("electrical", electrical.GetProperty("part").GetString());

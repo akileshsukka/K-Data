@@ -51,7 +51,7 @@ public sealed record DailySummaryDto(DateOnly Date, DateTime CutoffUtc, DateTime
 
 /// <summary>
 /// Preservation figures of every unit for the daily report, the same counting as the Unit overview (Preserved = G4 N2
-/// blanketing completed, E&amp;I = E1–E7 closed, electrical items only unless the unit's E&amp;I settings count the instruments
+/// blanketing completed, E&amp;I = E1–E7 closed (the 10 steps for an instrument with Form Y3), electrical items only unless the unit's E&amp;I settings count the instruments
 /// (<see cref="EiSettings"/>); categories for hold and not applicable; always as the client, a split
 /// item being one tag). Statuses are those at the end of the day, rebuilt from the change log, so the
 /// report of a past day does not move when work continues; "completed on the day" = tags preserved at the end of the

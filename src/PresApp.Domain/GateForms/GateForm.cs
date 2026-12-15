@@ -7,14 +7,16 @@ namespace PresApp.Domain.GateForms;
 
 /// <summary>
 /// Printable form (Word): the section acceptance gate forms <see cref="Mechanical"/> (G1–G8, Equipment and Pipeline registers)
-/// and <see cref="Electrical"/> (E1–E8, electrical motors of the E&amp;I register), and the <see cref="ShaftRotation"/> ITR
-/// (Form SR1) of the equipment whose discipline has it (Rotating, Package Mechanical).
+/// and <see cref="Electrical"/> (E1–E8, electrical motors of the E&amp;I register), the <see cref="ShaftRotation"/> ITR
+/// (Form SR1) of the equipment whose discipline has it (Rotating, Package Mechanical), and the <see cref="Instrumentation"/> ITR
+/// (Form Y3, E1–E10) of the instruments that have those 10 steps (<see cref="GateSteps"/>).
 /// </summary>
 public enum GateFormKind
 {
     Mechanical = 1,
     Electrical = 2,
-    ShaftRotation = 3
+    ShaftRotation = 3,
+    Instrumentation = 4
 }
 
 /// <summary>
@@ -59,9 +61,18 @@ public class GateFormUnitSetting
 
     /// <summary>
     /// Documents number of the electrical form, the same for every motor of the unit; each unit has its own
-    /// (Admin → Gate forms). Only the electrical form has this field. Empty = printed as the blank line.
+    /// (Admin → Gate forms). Empty = printed as the blank line.
     /// </summary>
     public string? ElectricalDocumentsNo { get; set; }
+
+    /// <summary>Source document of the instrumentation ITR (Form Y3). Empty = the mechanical one.</summary>
+    public string? InstrumentationSource { get; set; }
+
+    /// <summary>
+    /// Documents number of the instrumentation ITR. The client's form of 14-Dec-2026 does not print it: it is used once a
+    /// template with that field is uploaded.
+    /// </summary>
+    public string? InstrumentationDocumentsNo { get; set; }
 }
 
 /// <summary>
