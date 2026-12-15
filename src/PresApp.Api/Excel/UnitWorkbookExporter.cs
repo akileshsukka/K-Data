@@ -30,6 +30,9 @@ public sealed class UnitWorkbookExporter(PresAppDbContext db, TimeProvider clock
 {
     private static readonly HashSet<string> HiddenDisciplines = new(StringComparer.OrdinalIgnoreCase) { "Electrical", "Instrumentation", "E&I" };
 
+    /// <summary>Empty columns left visible after the hidden Key column of a list; the ones after them are hidden.</summary>
+    internal const int SpareColumns = 15;
+
     /// <summary>What a table needs to be filled.</summary>
     private sealed record FillContext(Domain.Catalog.Unit Unit, Dictionary<string, List<string>> OptionsBySet, List<DashboardCategory> Categories, ListSheet Lists);
 
@@ -276,7 +279,11 @@ public sealed class UnitWorkbookExporter(PresAppDbContext db, TimeProvider clock
         sheet.Column(keyColumn).Hide();
         // A template that hides every column after the table (e.g. Z:XFD) would swallow the Key column into that
         // hidden block; the last used column is then hidden up to XFD and Excel's horizontal scrollbar snaps back.
-        if (keyColumn < XLHelper.MaxColumnNumber) sheet.Columns(keyColumn + 1, XLHelper.MaxColumnNumber).Unhide();
+        // Showing every column up to XFD instead leaves a tiny scrollbar thumb that jumps thousands of columns:
+        // a few empty columns stay visible after the Key and the rest are hidden, so the bar only spans the list.
+        var lastVisible = Math.Min(keyColumn + SpareColumns, XLHelper.MaxColumnNumber);
+        if (keyColumn < lastVisible) sheet.Columns(keyColumn + 1, lastVisible).Unhide();
+        if (lastVisible < XLHelper.MaxColumnNumber) sheet.Columns(lastVisible + 1, XLHelper.MaxColumnNumber).Hide();
 
         // ---- dropdowns from the active options (very hidden _lists sheet)
         if (n == 0) return columns;
