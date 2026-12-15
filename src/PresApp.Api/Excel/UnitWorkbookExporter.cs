@@ -243,6 +243,15 @@ public sealed class UnitWorkbookExporter(PresAppDbContext db, TimeProvider clock
                         cell.Style.NumberFormat.Format = "@";
                         cell.SetValue(category is { IsActive: true, Code: not null } && category.Section == section ? category.Code : "");
                         break;
+                    case ColumnRole.Field when col.Field!.Gate is { } gate
+                                               && gate > GateSteps.For(a.Discipline.Name, context.Unit.HasInstrumentationItr):
+                        // E9/E10 of an item with 8 steps: says it does not apply instead of looking unfilled.
+                        cell.Style.NumberFormat.Format = "@";
+                        cell.SetValue(ExcelColumns.NoGateMark);
+                        cell.Style.Fill.BackgroundColor = XLColor.FromHtml("#D9D9D9");
+                        cell.Style.Font.FontColor = XLColor.FromHtml("#808080");
+                        cell.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
+                        break;
                     case ColumnRole.Field:
                         var text = GroupedRows.Value(col.Field!, parts) ?? "";
                         if (col.Editable) { cell.Style.NumberFormat.Format = "@"; cell.SetValue(text); }

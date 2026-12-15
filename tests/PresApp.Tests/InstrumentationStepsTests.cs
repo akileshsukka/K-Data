@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using ClosedXML.Excel;
 using Microsoft.EntityFrameworkCore;
 using PresApp.Domain.Assets;
 using PresApp.Domain.Rules;
@@ -249,7 +250,12 @@ public sealed class InstrumentationStepsTests : IClassFixture<TestApp>
             Assert.Equal("Completed", i.Field("E9-Status").GetString());
             Assert.Equal("", i.Field("E10-Status").GetString());
             i.Field("E10-Status").SetValue("Completed");
-            rows.First(r => r.Field("EQUIP NO").GetString() == "42-EM-2001").Field("E9-Status").SetValue("Completed");
+            // The motor has 8 steps: its E9 and E10 say N/A, in grey. N/A left as it is is no change.
+            var m = rows.First(r => r.Field("EQUIP NO").GetString() == "42-EM-2001");
+            Assert.Equal("N/A", m.Field("E9-Status").GetString());
+            Assert.Equal("N/A", m.Field("E10-Status").GetString());
+            Assert.Equal(XLColor.FromHtml("#D9D9D9"), m.Field("E10-Status").Style.Fill.BackgroundColor);
+            m.Field("E9-Status").SetValue("Completed");
         });
         var preview = await admin.PostAsync($"/api/units/{unitId}/excel/import", Xlsx(edited));
         Assert.True(preview.IsSuccessStatusCode, await preview.Content.ReadAsStringAsync());
@@ -260,6 +266,7 @@ public sealed class InstrumentationStepsTests : IClassFixture<TestApp>
             .Select(c => (c.GetProperty("assetTag").GetString(), c.GetProperty("field").GetString(), c.GetProperty("outcome").GetString())).ToList();
         Assert.Contains(("42-PT-2001", "G10Status", "Applied"), changes);
         Assert.Contains(("42-EM-2001", "G9Status", "Invalid"), changes);
+        Assert.DoesNotContain(changes, c => c.Item1 == "42-EM-2001" && c.Item2 == "G10Status");
 
         var p = await PreservationAsync(instrument);
         Assert.Equal("Completed", p.G10Status);

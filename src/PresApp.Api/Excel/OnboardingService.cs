@@ -423,8 +423,8 @@ public sealed class OnboardingService(PresAppDbContext db, AuditContext audit, T
             {
                 if (GateSteps.Refusal(field.Gate, steps) is { } noGate)
                 {
-                    // A list with E9 and E10 has them empty for the items of 8 steps.
-                    if (ValueNormalizer.CleanText(raw) is not null) changes.Add(Change(asset, field.Key, ImportOutcome.Invalid, noGate, raw));
+                    // A list with E9 and E10 has them empty, or N/A as exported, for the items of 8 steps.
+                    if (ValueNormalizer.CleanText(raw) is not null && !ExcelColumns.IsNoGateMark(raw)) changes.Add(Change(asset, field.Key, ImportOutcome.Invalid, noGate, raw));
                     continue;
                 }
                 if (field.OnlyFor is { } only && only != asset.Type)

@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using PresApp.Domain.Assets;
+using PresApp.Domain.Rules;
 
 namespace PresApp.Api.Excel;
 
@@ -41,6 +42,16 @@ public static partial class ExcelColumns
     /// E1-E8 (E1-E10 in the units whose instruments follow Form Y3, template v7) are stored in the G1-G10 fields. When a template has this table, the MasterList keeps only the other equipment.
     /// </summary>
     public const string EiTable = "EIList";
+
+    /// <summary>
+    /// Written in grey in the E9/E10 cells of the items with 8 steps (Electrical, E&amp;I), so the row does not look
+    /// incomplete. The import reads it (or N/A, NA, Not Applicable) back as empty for those items.
+    /// </summary>
+    public const string NoGateMark = "N/A";
+
+    /// <summary>The cell of a gate the asset does not have says it does not apply (or is empty).</summary>
+    public static bool IsNoGateMark(string? text) =>
+        ValueNormalizer.CleanText(text) is { } t && ValueNormalizer.IsNotApplicable(t);
 
     /// <summary>Template v4 named ranges: dashboard rows of the Hold and N/A categories (one row per category).</summary>
     public const string HoldSlotsName = "KD_HoldSlots";
