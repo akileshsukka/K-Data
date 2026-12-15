@@ -2,18 +2,18 @@ using ClosedXML.Excel;
 
 namespace PresApp.Tests.Support;
 
-/// <summary>A small template with the same structure as the client ones (MasterList, Dashboard block, Categories).</summary>
+/// <summary>A small template with the same structure as the client ones (MasterList, Dashboard block, Categories); v8 layout: Priority before the remarks.</summary>
 public static class TestWorkbooks
 {
     public static readonly string[] Headers =
     [
         "SR", "OPERATING UNIT", "Discipline", "EQUIP NO", "EQUIP DESCRIPTION", "Third Party Inspection Status", "Pre-Assessment By OEM",
         "Preservation", "OEM Name", "Remark", "Gap Anaysis Remark", "Walkdown EM/PF/CPY", "G1-Status", "G2-Status", "G3-Status", "G4-Status",
-        "Preserved by EU", "Preservation ", "Action By", "Expected Dispatch date", "Response", "Category"
+        "Preserved by EU", "Priority", "Preservation ", "Action By", "Expected Dispatch date", "Response", "Category"
     ];
 
     private const string CategoryFormula =
-        "IFERROR(INDEX(Categories[Category],MATCH(_xlfn.AGGREGATE(15,6,Categories[Priority]/(ISNUMBER(SEARCH(Categories[Keyword],TRIM($S4)))*(Categories[Keyword]<>\"\")),1),Categories[Priority],0)),\"\")";
+        "IFERROR(INDEX(Categories[Category],MATCH(_xlfn.AGGREGATE(15,6,Categories[Priority]/(ISNUMBER(SEARCH(Categories[Keyword],TRIM($T4)))*(Categories[Keyword]<>\"\")),1),Categories[Priority],0)),\"\")";
 
     private const string Count =
         "COUNTIFS(MasterList[Discipline],\"<>Electrical\",MasterList[Discipline],\"<>Instrumentation\",MasterList[Discipline],\"<>E&I\",MasterList[Category],TRIM(B{0}))";

@@ -62,13 +62,14 @@ public static partial class ExcelColumns
     public const string EiHoldSlotsName = "KD_EI_HoldSlots";
     public const string EiNaSlotsName = "KD_EI_NASlots";
 
-    /// <summary>Fields the engineers may change in the unit Excel (same set as the Power Automate flow).</summary>
+    /// <summary>Fields the engineers may change in the unit Excel (the set of the Power Automate flow, plus Priority since template v8).</summary>
     private static readonly HashSet<string> EditableInUnitFile = new(StringComparer.Ordinal)
     {
         nameof(AssetPreservation.ThirdPartyInspectionStatus), nameof(AssetPreservation.PreservationStatusAdnoc),
         nameof(AssetPreservation.PreservationRemarks), nameof(AssetPreservation.RemarksAdnoc), nameof(AssetPreservation.EmComments),
         nameof(AssetPreservation.EmWalkdownStatus), nameof(AssetPreservation.PreservedByEu), nameof(AssetPreservation.ActionBy),
         nameof(AssetPreservation.CurrentStatusAdnoc), nameof(AssetPreservation.Response), nameof(AssetPreservation.ReadyForPreservation),
+        nameof(Asset.Priority),
         "G1Status", "G2Status", "G3Status", "G4Status", "G5Status", "G6Status", "G7Status", "G8Status", "G9Status", "G10Status"
     };
 
@@ -136,6 +137,8 @@ public static partial class ExcelColumns
         if (k == "response") return nameof(AssetPreservation.Response);
         if (k == "oemname") return nameof(AssetPreservation.OemName);
         if (k == "readyforpreservation") return nameof(AssetPreservation.ReadyForPreservation);
+        // Template v8: Priority (Priority 1-3) before the Preservation remarks, in the MasterList and the EIList.
+        if (k == "priority") return nameof(Asset.Priority);
         if (!onboarding) return null;
 
         // Long client master list (first load of a unit)
@@ -150,7 +153,6 @@ public static partial class ExcelColumns
             "cleaningmethod" or "g6cleaningmethod" => nameof(AssetPreservation.G6CleaningMethod),
             "currentactivity" => nameof(AssetPreservation.CurrentActivity),
             "assetavailability" => nameof(AssetPreservation.AssetAvailability),
-            "priority" => "Priority",
             "nameplatedata" or "nameplate" or "nameplatedetails" => nameof(Asset.NameplateData),
             "length" or "lengthm" or "linelength" or "linelengthm" => nameof(PipelineDetail.LengthM),
             "pid" or "pidno" or "pidnumber" or "pidref" or "pandid" or "pandidno" => nameof(PipelineDetail.PidNumber),

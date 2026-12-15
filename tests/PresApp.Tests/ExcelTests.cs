@@ -201,6 +201,7 @@ public sealed class ExcelTests : IClassFixture<TestApp>
             row.Field("G2-Status").SetValue("Completed");
             row.Field("Remark").SetValue("  checked   on site ");
             row.Field("Action By").SetValue("Not a company");
+            row.Field("Priority").SetValue("priority 1");
         });
 
         var preview = await PreviewAsync(unitId, edited);
@@ -208,6 +209,7 @@ public sealed class ExcelTests : IClassFixture<TestApp>
         var changes = Changes(preview);
         Assert.Contains(("42-E-10", "G1Status", "Applied", "Completed"), changes);
         Assert.Contains(("42-E-10", "RemarksAdnoc", "Applied", "checked on site"), changes);
+        Assert.Contains(("42-E-10", "Priority", "Applied", "Priority 1"), changes);
         Assert.Contains(changes, c => c is { Field: "ActionBy", Outcome: "Invalid" });
         Assert.Contains(changes, c => c is { Field: "CurrentGate", Outcome: "Derived", NewValue: "G2" });
         Assert.Contains(changes, c => c is { Field: "G2Status", Outcome: "Warning" });   // no dew point reading
@@ -219,6 +221,7 @@ public sealed class ExcelTests : IClassFixture<TestApp>
         var profile = await ProfileAsync("42-E-10");
         Assert.Equal("G2", profile.GetProperty("currentGate").GetString());
         Assert.Equal("Completed", profile.GetProperty("values").GetProperty("G1Status").GetString());
+        Assert.Equal("Priority 1", profile.GetProperty("values").GetProperty("Priority").GetString());
         Assert.NotNull(profile.GetProperty("values").GetProperty("LastFieldActionDate").GetString());
         Assert.True(await app.WithDbAsync(db => db.ChangeLogs.AnyAsync(l => l.Field == "G1Status" && l.Source == ChangeSource.Excel)));
 
