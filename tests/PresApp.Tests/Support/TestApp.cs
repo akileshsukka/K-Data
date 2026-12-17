@@ -62,6 +62,12 @@ public sealed class TestApp : WebApplicationFactory<Program>
                 .UseSqlite(connection)
                 .AddInterceptors(sp.GetRequiredService<AuditSaveChangesInterceptor>()));
 
+            // The daily Simpro schedule reads the database as soon as the app starts: on the one shared SQLite
+            // connection it races the test's first query ("unable to delete/modify user-function due to active statements").
+            foreach (var d in services.Where(d => d.ServiceType == typeof(Microsoft.Extensions.Hosting.IHostedService)
+                         && d.ImplementationType == typeof(SimproScheduler)).ToList())
+                services.Remove(d);
+
             services.RemoveAll<ISimproConnectionFactory>();
             services.AddSingleton<ISimproConnectionFactory>(Simpro);
 
