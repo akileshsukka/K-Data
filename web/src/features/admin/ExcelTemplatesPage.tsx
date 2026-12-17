@@ -128,7 +128,7 @@ function PipingTemplateSection() {
     <section className="mt-6 rounded-lg border border-line bg-panel p-5">
       <h2 className="text-xl font-semibold">Piping line list (all units)</h2>
       <p className="mt-1 max-w-3xl text-muted">
-        One template for every unit. Columns are recognised by their header (Tag No, P&ID Number, Current Activity, EM Walkdown Status, Bulk liquid drained,
+        One template for every unit. Columns are recognised by their header (Tag No, P&ID Number, Current Activity, EM Walkdown Status, Action By, Bulk liquid drained,
         Inspection Done ?, Cleaning Required ?, Cleaned?…) and the table keeps one empty row. In the Summary, the row with <code>{"{CODE}"}</code> in column B is
         copied for each service code with its formulas; <code>{"{NOTES}"}</code> is where the notes go; <code>{"{UNIT}"}</code> and <code>{"{DATE}"}</code> are
         replaced. Files already downloaded keep importing with their own layout.

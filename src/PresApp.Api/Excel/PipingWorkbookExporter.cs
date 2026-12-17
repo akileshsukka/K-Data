@@ -143,6 +143,7 @@ public sealed class PipingWorkbookExporter(PresAppDbContext db, TimeProvider clo
         Dropdown("Current Activity", "CurrentActivity", Options(activity.OptionSetFor(AssetType.Pipeline)), false,
             "Pick one activity, or write several, one per line (Alt+Enter). Each one must be in the K Data list.");
         Dropdown(PipingLayout.WalkdownHeader, "EMWalkdown", Options(OptionSetKeys.EmWalkdown), true, "Select a value from the list.");
+        Dropdown(PipingLayout.ActionByHeader, "ActionBy", Options(OptionSetKeys.ActionBy), true, "Select a value from the list. New values are added in K Data (Lists → Action By).");
         Dropdown(PipingLayout.DrainedHeader, "BulkLiquidDrained", ["Yes"], true, "Write Yes, or leave it empty.");
         Dropdown(PipingLayout.InspectionHeader, "InspectionDone",
             CustomOptions(defs, PipingFieldKeys.InspectionDone).Select(o => PipingLayout.CellText(PipingFieldKeys.InspectionDone, o)!).ToList(), true,
