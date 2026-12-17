@@ -155,6 +155,8 @@ public sealed class PipingListTests : IClassFixture<TestApp>
             [2, "41-0002-LS-2\"-61055-N", "41-00-2", "LS", "", null, "Completed", "Yes", "No", "TBC", null],
             [3, "41-0003-LS-3\"-61055-N", "41-00-2", "LS", "", null, "Completed", null, null, "TBC", null]);
         await ApplyAsync(await PostAsync($"/api/units/{unitId}/excel/onboarding", list));
+        var line1 = await app.WithDbAsync(db => db.Assets.Where(a => a.Tag == "41-0001-HCX-6\"-61055-N").Select(a => a.Id).FirstAsync());
+        (await admin.PatchAsJsonAsync($"/api/assets/{line1}", new { changes = new[] { new { field = "ActionBy", from = (string?)null, to = "Petrofac" } } })).EnsureSuccessStatusCode();
 
         var response = await admin.GetAsync($"/api/units/{unitId}/excel/piping/export");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -163,13 +165,19 @@ public sealed class PipingListTests : IClassFixture<TestApp>
         using (var wb = new XLWorkbook(new MemoryStream(bytes)))
         {
             var table = wb.Worksheet("Line List").Table("Table1");
-            Assert.Equal(Headers.Append("Nitrogen Blanket").Append("Key"), table.HeadersRow().Cells().Select(c => c.GetString()));
+            // The default template: Action By between EM Walkdown Status and Bulk liquid drained.
+            var exported = Headers.ToList();
+            exported.Insert(exported.IndexOf("Bulk liquid drained"), "Action By");
+            Assert.Equal(exported.Append("Nitrogen Blanket").Append("Key"), table.HeadersRow().Cells().Select(c => c.GetString()));
             Assert.Equal(2, table.HeadersRow().RowNumber());
             Assert.Equal(2, table.HeadersRow().FirstCell().Address.ColumnNumber);
-            Assert.True(wb.Worksheet("Line List").Column(14).IsHidden);
+            Assert.True(wb.Worksheet("Line List").Column(15).IsHidden);
             var rows = table.DataRange.Rows().ToList();
             Assert.Equal(3, rows.Count);
             Assert.Equal("LEAN SOLVENT (LEAN AMINE)", rows[1].Field("Process Description").GetString());
+            Assert.Equal("Petrofac", rows[0].Field("Action By").GetString());
+            Assert.Equal("", rows[1].Field("Action By").GetString());
+            Assert.Contains(wb.Worksheet("Line List").DataValidations, v => v.Ranges.Any(r => r.FirstCell().Address.ColumnNumber == 9));   // Action By list
             Assert.Equal("Yes", rows[0].Field("Bulk liquid drained").GetString());
             Assert.Equal("", rows[2].Field("Bulk liquid drained").GetString());
             Assert.Equal("No", rows[2].Field("Inspection Done ?").GetString());   // empty Inspection Done is No
@@ -194,6 +202,8 @@ public sealed class PipingListTests : IClassFixture<TestApp>
             rows[0].Field("Cleaned?").SetValue("Yes");
             rows[0].Field("Current Activity").SetValue("Line cut\nSpool dropped");
             rows[2].Field("Cleaning Required ?").SetValue("Sandblasting");
+            rows[1].Field("Action By").SetValue("enermech");
+            rows[2].Field("Action By").SetValue("Nobody");
             using var ms = new MemoryStream();
             wb.SaveAs(ms);
             bytes = ms.ToArray();
@@ -206,7 +216,9 @@ public sealed class PipingListTests : IClassFixture<TestApp>
         var changes = Changes(preview);
         Assert.Contains(changes, c => c is { Tag: "41-0002-LS-2\"-61055-N", Field: "PidNumber", Outcome: "Conflict" });
         Assert.Contains(changes, c => c is { Tag: "41-0003-LS-3\"-61055-N", Field: "Cleaning Required", Outcome: "Invalid" });
-        Assert.Equal(4, changes.Count(c => c.Outcome == "Applied"));
+        Assert.Contains(changes, c => c is { Tag: "41-0003-LS-3\"-61055-N", Field: "ActionBy", Outcome: "Invalid" });   // not in the K Data list
+        Assert.Contains(changes, c => c is { Tag: "41-0002-LS-2\"-61055-N", Field: "ActionBy", Outcome: "Applied", NewValue: "Enermech" });
+        Assert.Equal(5, changes.Count(c => c.Outcome == "Applied"));
 
         await ApplyAsync(preview);
         var r1 = await RowAsync(unitId, "41-0001-HCX-6\"-61055-N");
@@ -217,6 +229,7 @@ public sealed class PipingListTests : IClassFixture<TestApp>
         Assert.Equal("Completed", r3.GetProperty("bulkLiquidDrained").GetString());
         Assert.Equal("TBC", r3.GetProperty("custom").GetProperty("CleaningRequired").GetString());
         Assert.Equal("41-00-7", (await RowAsync(unitId, "41-0002-LS-2\"-61055-N")).GetProperty("line").GetProperty("pidNumber").GetString());
+        Assert.Equal("Enermech", (await RowAsync(unitId, "41-0002-LS-2\"-61055-N")).GetProperty("actionBy").GetString());
     }
 
     [Fact]

@@ -34,6 +34,7 @@ public static class PipingTemplate
         [PipingLayout.ProcessDescriptionHeader] = ["processdescription", "servicedescription"],
         ["Current Activity"] = ["currentactivity"],
         [PipingLayout.WalkdownHeader] = ["emwalkdownstatus", "emwalkdown", "walkdownstatus", "walkdown"],
+        [PipingLayout.ActionByHeader] = ["actionby"],
         [PipingLayout.DrainedHeader] = ["bulkliquiddrained", "g1bulkliquiddrained", "drained", "draining"],
         [PipingLayout.InspectionHeader] = ["inspectiondone", "inspection"],
         [PipingLayout.CleaningRequiredHeader] = ["cleaningrequired", "cleaningscope"],

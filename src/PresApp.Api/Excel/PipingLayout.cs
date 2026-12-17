@@ -46,6 +46,7 @@ public static class PipingLayout
 
     public const string TagHeader = "Tag No";
     public const string WalkdownHeader = "EM Walkdown Status";
+    public const string ActionByHeader = "Action By";
     public const string DrainedHeader = "Bulk liquid drained";
     public const string InspectionHeader = "Inspection Done ?";
     public const string CleaningRequiredHeader = "Cleaning Required ?";
@@ -63,6 +64,7 @@ public static class PipingLayout
         new(ProcessDescriptionHeader, PipingRole.ProcessDescription, null, 30),
         new("Current Activity", PipingRole.Field, nameof(AssetPreservation.CurrentActivity), 30),
         new(WalkdownHeader, PipingRole.Field, nameof(AssetPreservation.EmWalkdownStatus), 14),
+        new(ActionByHeader, PipingRole.Field, nameof(AssetPreservation.ActionBy), 14),
         new(DrainedHeader, PipingRole.Field, nameof(AssetPreservation.G1BulkLiquidDrained), 12),
         new(InspectionHeader, PipingRole.Custom, PipingFieldKeys.InspectionDone, 12),
         new(CleaningRequiredHeader, PipingRole.Custom, PipingFieldKeys.CleaningRequired, 15),
