@@ -16,6 +16,9 @@ namespace PresApp.Api.Assets;
 /// <summary>One gate of the asset as it is now (preview) or as one part gets it (request).</summary>
 public sealed record SplitGateDto(int Gate, string? Status, string? Comments);
 
+/// <summary>Another active part of the same client tag (only when the asset is already a part of a split item).</summary>
+public sealed record SplitSiblingDto(Guid Id, string Code, string? Tag);
+
 public sealed record SplitReadingDto(long Id, string Measurement, decimal Value, string? UnitOfMeasure, DateTime MeasuredAtUtc, string RecordedBy, string? Note);
 
 /// <summary>
@@ -26,7 +29,7 @@ public sealed record SplitPreview(
     Guid Id, string Code, string? Tag, string? ClientTag, string? Description, string Unit, string Type, bool InSimpro,
     string CurrentGate, IReadOnlyList<string> SuggestedTags, IReadOnlyList<SplitGateDto> Gates, IReadOnlyList<string> StatusOptions,
     IReadOnlyList<SplitReadingDto> Readings, int Documents, int DocumentedGates, int CustomFields, int Groups, bool ElectricalTestRequired,
-    string Stamp, string? Blocked);
+    string Stamp, string? Blocked, IReadOnlyList<SplitSiblingDto> Siblings);
 
 /// <summary>One resulting asset: its tag and all its gates (status and comments). The first part is the existing asset.</summary>
 public sealed record SplitPartRequest(string? Tag, IReadOnlyList<SplitGateDto>? Gates);
@@ -47,6 +50,8 @@ public sealed record SplitResult(string ClientTag, IReadOnlyList<SplitPartResult
 /// a copy of the preservation data, custom fields, groups, gate documentation and document links. The engineer sets the
 /// gates of every part in the preview, and says for each reading which part it belongs to (or copies it to all of them).
 /// Every part gets the client's tag in <see cref="Asset.ClientTag"/>; the client Excel joins them back into one row.
+/// A part may also be called as the client tag (P-101A/B next to P-101C). An asset that is already a part can be split
+/// again keeping its own tag: that only adds new parts to the same client tag, at the same level as the others.
 /// One transaction; the audit interceptor records every field, plus one "(split)" row per part.
 /// </summary>
 public sealed partial class AssetSplit(PresAppDbContext db, AssetQueries queries, AuditContext audit, TimeProvider clock)
@@ -64,6 +69,10 @@ public sealed partial class AssetSplit(PresAppDbContext db, AssetQueries queries
         var statusField = PreservationFields.Find("G1Status")!;
         var documents = await db.DocumentLinks.CountAsync(l => l.AssetId == id && l.RemovedAtUtc == null, ct);
         var source = asset.ClientTag ?? asset.Tag;
+        var siblings = asset.ClientTag is null ? [] : (await db.Assets.AsNoTracking()
+                .Where(a => a.UnitId == asset.UnitId && a.IsActive && a.Id != asset.Id && a.Type == asset.Type && a.ClientTag == asset.ClientTag)
+                .Select(a => new SplitSiblingDto(a.Id, a.Code, a.Tag)).ToListAsync(ct))
+            .OrderBy(a => a.Tag ?? a.Code, NaturalComparer.Instance).ToList();
 
         return new SplitPreview(
             asset.Id, asset.Code, asset.Tag, asset.ClientTag, asset.Description, asset.Unit.Name, asset.Type.ToString(), asset.SimproFlangeId is not null,
@@ -76,7 +85,8 @@ public sealed partial class AssetSplit(PresAppDbContext db, AssetQueries queries
             !asset.IsActive ? "The asset is inactive. Reactivate it first."
             : asset.Type == AssetType.Pipeline ? "Lines are not split: each line is already its own asset."
             : string.IsNullOrWhiteSpace(source) ? "The asset has no tag."
-            : null);
+            : null,
+            siblings);
     }
 
     public async Task<SplitResult> SplitAsync(Guid id, SplitAssetRequest request, string user, CancellationToken ct)
@@ -94,13 +104,11 @@ public sealed partial class AssetSplit(PresAppDbContext db, AssetQueries queries
         var parts = request.Parts ?? [];
         if (parts.Count is < MinParts or > MaxParts) throw ApiProblem.Invalid($"Split into {MinParts} to {MaxParts} assets.");
 
-        // Tags: present, short enough, different from each other and from the client tag, and not used in the unit.
+        // Tags: present, short enough, different from each other and not used in the unit. A part may keep the client tag.
         var tags = parts.Select(x => ValueNormalizer.CleanText(x.Tag)).ToList();
         if (tags.Any(t => t is null)) throw ApiProblem.Invalid("Enter the tag of every part.");
         if (tags.FirstOrDefault(t => t!.Length > Asset.TagMaxLength) is { } tooLong) throw ApiProblem.Invalid($"{tooLong} is longer than {Asset.TagMaxLength} characters.");
         if (tags.GroupBy(t => t!, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1) is { } twice) throw ApiProblem.Invalid($"{twice.Key} is given to two parts.");
-        if (tags.FirstOrDefault(t => string.Equals(t, clientTag, StringComparison.OrdinalIgnoreCase)) is { } same)
-            throw ApiProblem.Invalid($"{same} is the client's tag; give each part its own tag (e.g. {string.Join(", ", SuggestTags(clientTag).DefaultIfEmpty(clientTag + "A"))}).");
         var lowered = tags.Select(t => t!.ToLower()).ToList();
         var taken = await db.Assets.Where(a => a.UnitId == asset.UnitId && a.IsActive && a.Id != asset.Id && a.Tag != null && lowered.Contains(a.Tag.ToLower()))
             .Select(a => new { a.Tag, a.Code }).ToListAsync(ct);

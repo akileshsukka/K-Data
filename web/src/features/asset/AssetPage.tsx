@@ -260,9 +260,14 @@ function AdminCard({ asset }: { asset: AssetProfile }) {
         {asset.simproFlangeId ? "In Simpro." : "Not in Simpro yet: it is created by the next sync."} Last change by {asset.updatedBy} on {formatDateTime(asset.updatedAtUtc)}.
       </p>
       <div className="mt-3 flex flex-wrap gap-2">
+        {asset.isActive && asset.type !== "Pipeline" && asset.clientTag && (
+          <Link to={`/assets/${asset.id}/split?add=1`} className="inline-flex min-h-10 items-center rounded-md border border-line bg-panel px-4 text-[15px] font-semibold hover:border-violet hover:text-violet">
+            Add part to {asset.clientTag}
+          </Link>
+        )}
         {asset.isActive && asset.type !== "Pipeline" && (
           <Link to={`/assets/${asset.id}/split`} className="inline-flex min-h-10 items-center rounded-md border border-line bg-panel px-4 text-[15px] font-semibold hover:border-violet hover:text-violet">
-            Split equipment
+            {asset.clientTag ? "Split this part" : "Split equipment"}
           </Link>
         )}
         <Button variant={asset.isActive ? "danger" : "secondary"} busy={setActive.isPending} onClick={toggle}>
@@ -270,7 +275,10 @@ function AdminCard({ asset }: { asset: AssetProfile }) {
         </Button>
       </div>
       {asset.isActive && asset.type !== "Pipeline" && (
-        <p className="mt-2 text-sm text-muted">Split: when the client lists it under one tag (e.g. P-101A/B) but each part is worked on separately.</p>
+        <p className="mt-2 text-sm text-muted">
+          Split: when the client lists it under one tag (e.g. P-101A/B) but each part is worked on separately.
+          {asset.clientTag && ` Add part: a new part of ${asset.clientTag} next to the existing ones (it may be called ${asset.clientTag} too); this part stays as it is.`}
+        </p>
       )}
     </section>
   );

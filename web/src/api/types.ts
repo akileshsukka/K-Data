@@ -1061,6 +1061,8 @@ export interface SplitPreview {
   electricalTestRequired: boolean;
   stamp: string;
   blocked: string | null;
+  /** The other active parts of the same client tag (empty when the asset was never split). */
+  siblings: { id: string; code: string; tag: string | null }[];
 }
 
 export interface SplitResult {
