@@ -289,6 +289,15 @@ public sealed class OnboardingService(PresAppDbContext db, AuditContext audit, T
 
             Asset asset;
             var isNew = false;
+            // The client tag of a split item first: a part may be called as the client tag (P-101A/B next to P-101C), but
+            // the client's row stands for every part, never for that one alone.
+            if (!lines && byClientTag.TryGetValue(key, out var splitParts))
+            {
+                changes.Add(Change(null, RowField, ImportOutcome.Rejected,
+                    $"{row.Tag} was split into {string.Join(", ", splitParts.OrderBy(p => p.Tag, NaturalComparer.Instance).Select(p => $"{p.Tag} ({p.Code})"))}. "
+                    + "Nothing is created or loaded for it: enter its values on each part in the app."));
+                continue;
+            }
             if (byTag.TryGetValue(key, out var matches))
             {
                 if (matches.Count > 1)
@@ -303,13 +312,6 @@ public sealed class OnboardingService(PresAppDbContext db, AuditContext audit, T
                     changes.Add(Change(asset, "Description", ImportOutcome.Applied, null, row.Description, null, Truncate(row.Description, 255)));
                     asset.Description = Truncate(row.Description, 255);
                 }
-            }
-            else if (!lines && byClientTag.TryGetValue(key, out var splitParts))
-            {
-                changes.Add(Change(null, RowField, ImportOutcome.Rejected,
-                    $"{row.Tag} was split into {string.Join(", ", splitParts.OrderBy(p => p.Tag, NaturalComparer.Instance).Select(p => $"{p.Tag} ({p.Code})"))}. "
-                    + "Nothing is created or loaded for it: enter its values on each part in the app."));
-                continue;
             }
             else if (lines)
             {

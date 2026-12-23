@@ -174,7 +174,6 @@ public sealed class AssetSplitTests : IClassFixture<TestApp>
         };
 
         Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync($"/api/assets/{id}/split", Body("32-P-202A", "32-P-202A"))).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync($"/api/assets/{id}/split", Body("32-P-202A/B", "32-P-202B"))).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync($"/api/assets/{id}/split", Body("32-P-202A", "32-P-TAKEN"))).StatusCode);
         var badStatus = await admin.PostAsJsonAsync($"/api/assets/{id}/split", new
         {
@@ -303,6 +302,75 @@ public sealed class AssetSplitTests : IClassFixture<TestApp>
         var row = Assert.Single(Changes(await response.Content.ReadFromJsonAsync<JsonElement>()), c => c.Tag == "32-PM-702A/B");
         Assert.Equal("Rejected", row.Outcome);
         Assert.Contains("was split into 32-PM-702A", row.Reason);
+    }
+
+    [Fact]
+    public async Task A_part_may_keep_the_client_tag()
+    {
+        var (a, c) = await CreateSplitAsync("32-P-801A/B", "32-P-801A/B", "32-P-801C");
+        var tags = await app.WithDbAsync(db => db.Assets.Where(x => x.Id == a || x.Id == c).Select(x => new { x.Id, x.Tag, x.ClientTag }).ToListAsync());
+        Assert.Equal("32-P-801A/B", tags.Single(x => x.Id == a).Tag);
+        Assert.Equal("32-P-801C", tags.Single(x => x.Id == c).Tag);
+        Assert.All(tags, x => Assert.Equal("32-P-801A/B", x.ClientTag));
+    }
+
+    [Fact]
+    public async Task A_part_can_be_added_next_to_the_existing_parts()
+    {
+        var (a, b) = await CreateSplitAsync("32-P-802A/B", "32-P-802A", "32-P-802B");
+        await PatchAsync(b, "G1Status", "Completed");
+
+        var preview = await admin.GetFromJsonAsync<JsonElement>($"/api/assets/{a}/split");
+        Assert.Equal("32-P-802A/B", preview.GetProperty("clientTag").GetString());
+        var sibling = Assert.Single(preview.GetProperty("siblings").EnumerateArray());
+        Assert.Equal("32-P-802B", sibling.GetProperty("tag").GetString());
+
+        // A keeps its tag; the new part is called as the client tag, with empty gates. B is a sibling: its tag is refused.
+        object Body(string tag) => new
+        {
+            stamp = preview.GetProperty("stamp").GetString(),
+            parts = new object[] { new { tag = "32-P-802A", gates = Gates(preview) }, new { tag, gates = Gates(preview, (_, _) => null) } },
+            readings = Array.Empty<object>(),
+        };
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync($"/api/assets/{a}/split", Body("32-P-802B"))).StatusCode);
+        var response = await admin.PostAsJsonAsync($"/api/assets/{a}/split", Body("32-P-802A/B"));
+        response.EnsureSuccessStatusCode();
+        var added = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("parts")[1].GetProperty("id").GetGuid();
+
+        var parts = await app.WithDbAsync(db => db.Assets.Where(x => x.ClientTag == "32-P-802A/B" && x.IsActive)
+            .Select(x => new { x.Id, x.Tag, x.Preservation!.G1Status }).ToListAsync());
+        Assert.Equal(3, parts.Count);
+        Assert.Equal("32-P-802A", parts.Single(x => x.Id == a).Tag);
+        Assert.Equal("Completed", parts.Single(x => x.Id == b).G1Status);
+        Assert.Equal("32-P-802A/B", parts.Single(x => x.Id == added).Tag);
+        Assert.Null(parts.Single(x => x.Id == added).G1Status);
+    }
+
+    [Fact]
+    public async Task Onboarding_does_not_load_the_client_row_into_a_part_called_as_the_client_tag()
+    {
+        var unitId = await app.WithDbAsync(db => db.Units.Where(u => u.Name == "Unit 41").Select(u => u.Id).FirstAsync());
+        (await admin.PutAsync($"/api/excel-templates/{unitId}", File(TestWorkbooks.Template(), "Template.xlsx"))).EnsureSuccessStatusCode();
+        var id = await CreateAsync("41-P-803A/B", "Unit 41");
+        var preview = await admin.GetFromJsonAsync<JsonElement>($"/api/assets/{id}/split");
+        (await admin.PostAsJsonAsync($"/api/assets/{id}/split", new
+        {
+            stamp = preview.GetProperty("stamp").GetString(),
+            parts = new object[] { new { tag = "41-P-803A/B", gates = Gates(preview) }, new { tag = "41-P-803C", gates = Gates(preview) } },
+            readings = Array.Empty<object>(),
+        })).EnsureSuccessStatusCode();
+
+        var list = TestWorkbooks.Edit(TestWorkbooks.Template(), wb =>
+        {
+            var row = TestWorkbooks.Master(wb).DataRange.Rows().First();
+            row.Field("EQUIP NO").SetValue("41-P-803A/B"); row.Field("Discipline").SetValue("Static"); row.Field("G1-Status").SetValue("Completed");
+        });
+        var response = await admin.PostAsync($"/api/units/{unitId}/excel/onboarding", File(list, "client list.xlsx"));
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var changes = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("changes").EnumerateArray().ToList();
+        var row = Assert.Single(changes, c => c.GetProperty("assetTag").GetString() == "41-P-803A/B");
+        Assert.Equal("Rejected", row.GetProperty("outcome").GetString());
+        Assert.Contains("was split into", row.GetProperty("reason").GetString());
     }
 
     [Fact]
