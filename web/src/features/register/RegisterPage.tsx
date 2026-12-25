@@ -218,8 +218,9 @@ function RegisterView({ unitId, type }: { unitId: number; type: AssetType }) {
 
   const all = rows.data ?? NO_ROWS;
   const lines = type === "Pipeline";
-  // Equipment register: Priority and Preservation remarks after the Discipline; the columns are a bit closer so the gates still fit.
-  const remarks = type === "Equipment";
+  // Preservation remarks: in the Equipment register after the Discipline and Priority, in the Pipeline register after the W D I
+  // ticks (not in E&I); the columns are a bit closer so the gates still fit.
+  const remarks = type !== "ElectricalInstrument";
   const px = remarks ? "px-2" : "px-3";
 
   // Grouped view (lines only): sections of one line that change size shown as one row; only the view changes.
@@ -718,14 +719,15 @@ function RegisterView({ unitId, type }: { unitId: number; type: AssetType }) {
                   <th className={`border-b border-line ${px} py-2.5 font-semibold`}>{lines ? "Line number" : "Tag"}</th>
                   {lines ? (
                     <>
-                      <th className="border-b border-line px-3 py-2.5 font-semibold">Service</th>
-                      <th className="border-b border-line px-3 py-2.5 font-semibold">P&ID</th>
-                      <th className="border-b border-line px-3 py-2.5 font-semibold">Circuit</th>
+                      <th className="border-b border-line px-2 py-2.5 font-semibold">Service</th>
+                      <th className="border-b border-line px-2 py-2.5 font-semibold">P&ID</th>
+                      <th className="border-b border-line px-2 py-2.5 font-semibold">Circuit</th>
                       <th className="border-b border-line px-2 py-2.5 text-center font-semibold" title="EM Walkdown · Bulk liquid drained · Inspection Done">
                         <span className="inline-flex gap-1.5"><abbr title="EM Walkdown" className="w-5 no-underline">W</abbr><abbr title="Bulk liquid drained" className="w-5 no-underline">D</abbr><abbr title="Inspection Done" className="w-5 no-underline">I</abbr></span>
                       </th>
-                      <th className="border-b border-line px-3 py-2.5 font-semibold">Current Activity</th>
-                      <th className="border-b border-line px-3 py-2.5 font-semibold">Cleaning Required</th>
+                      <th className="min-w-[12rem] border-b border-line px-2 py-2.5 font-semibold" title="Click a remark to read all of it">Preservation remarks</th>
+                      <th className="border-b border-line px-2 py-2.5 font-semibold">Current Activity</th>
+                      <th className="border-b border-line px-2 py-2.5 font-semibold">Cleaning Required</th>
                     </>
                   ) : (
                     <>
@@ -788,9 +790,9 @@ function RegisterView({ unitId, type }: { unitId: number; type: AssetType }) {
                     </td>
                     {lines ? (
                       <>
-                        <td className="max-w-[14rem] border-b border-line px-3 py-2"><CodeMeaning code={r.line?.service} meaning={codes.describe("Service", r.line?.service, unitId)} /></td>
-                        <td className="border-b border-line px-3 py-2 text-sm whitespace-pre">{r.line?.pidNumber}</td>
-                        <td className="border-b border-line px-3 py-2 text-sm whitespace-nowrap">{r.circuit}</td>
+                        <td className="max-w-[14rem] border-b border-line px-2 py-2"><CodeMeaning code={r.line?.service} meaning={codes.describe("Service", r.line?.service, unitId)} /></td>
+                        <td className="border-b border-line px-2 py-2 text-sm whitespace-pre">{r.line?.pidNumber}</td>
+                        <td className="border-b border-line px-2 py-2 text-sm whitespace-nowrap">{r.circuit}</td>
                         <td className="border-b border-line px-2 py-2 text-center">
                           <span className="inline-flex gap-1.5">
                             <StatusTick tick={walkdownTick(r.emWalkdown)} label="EM Walkdown" value={r.emWalkdown} />
@@ -798,8 +800,9 @@ function RegisterView({ unitId, type }: { unitId: number; type: AssetType }) {
                             <StatusTick tick={yesTick(r.custom?.[PipingFieldKeys.inspectionDone])} label="Inspection Done" value={r.custom?.[PipingFieldKeys.inspectionDone] ?? "No"} />
                           </span>
                         </td>
-                        <td className="max-w-[16rem] border-b border-line px-3 py-2 text-sm whitespace-pre-line">{r.currentActivity}</td>
-                        <td className="border-b border-line px-3 py-2 text-sm whitespace-nowrap">{r.custom?.[PipingFieldKeys.cleaningRequired] ?? ""}</td>
+                        <td className="max-w-[17rem] min-w-[12rem] border-b border-line px-2 py-2"><RemarksCell text={r.preservationRemarks} tag={members.map((m) => m.tag ?? m.code).join(", ")} /></td>
+                        <td className="max-w-[16rem] border-b border-line px-2 py-2 text-sm whitespace-pre-line">{r.currentActivity}</td>
+                        <td className="border-b border-line px-2 py-2 text-sm whitespace-nowrap">{r.custom?.[PipingFieldKeys.cleaningRequired] ?? ""}</td>
                       </>
                     ) : (
                       <>
@@ -849,9 +852,9 @@ function RegisterView({ unitId, type }: { unitId: number; type: AssetType }) {
                         : <p className="font-semibold break-words whitespace-pre-line text-ink">{r.tag ?? r.code}</p>}
                       {r.line?.numberCheck?.nonStandard && <NonStandardBadge note={r.line.numberCheck.note} />}
                       <p className="truncate text-sm text-muted">{lines ? [formatSize(r.line?.sizeIn), codes.describe("Service", r.line?.service, unitId) ?? r.line?.service, r.circuit, r.custom?.[PipingFieldKeys.cleaningRequired] && `Cleaning: ${r.custom[PipingFieldKeys.cleaningRequired]}`].filter(Boolean).join(" · ") : r.description}</p>
-                      {remarks && (r.priority || r.preservationRemarks) && (
+                      {remarks && ((!lines && r.priority) || r.preservationRemarks) && (
                         <div className="mt-1 text-sm text-muted">
-                          <PriorityChip value={r.priority} />
+                          {!lines && <PriorityChip value={r.priority} />}
                           {r.preservationRemarks && <p className="mt-0.5 line-clamp-2 whitespace-pre-line">{r.preservationRemarks}</p>}
                         </div>
                       )}

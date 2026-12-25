@@ -1,4 +1,5 @@
 import type { RegisterRow } from "../../api/types";
+import { text } from "../register/clientGroups";
 
 /** Shown when the lines of a group do not have the same value (same word as in the grouped Excel). */
 export const MIXED = "Mixed";
@@ -8,7 +9,7 @@ export interface LineGroup {
   key: string;
   /** The lines of the group that pass the filters, by size. */
   members: RegisterRow[];
-  /** One row with the values of the group: a value all lines have, otherwise {@link MIXED}. */
+  /** One row with the values of the group: a value all lines have, otherwise {@link MIXED} (remarks: each line's own). */
   row: RegisterRow;
 }
 
@@ -41,6 +42,8 @@ function merge(members: RegisterRow[]): RegisterRow {
     emWalkdown: common(pick((r) => r.emWalkdown)),
     actionBy: common(pick((r) => r.actionBy)),
     currentActivity: common(pick((r) => r.currentActivity)),
+    // Not Mixed: remarks are there to be read, so each line's own is shown with its number when they differ.
+    preservationRemarks: text(members, (r) => r.preservationRemarks),
     bulkLiquidDrained: common(pick((r) => r.bulkLiquidDrained)),
     circuit: common(pick((r) => r.circuit)),
     custom: Object.fromEntries(customKeys.map((k) => [k, common(pick((r) => r.custom?.[k]))])),
