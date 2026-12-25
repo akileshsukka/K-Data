@@ -157,6 +157,7 @@ public sealed class PipingListTests : IClassFixture<TestApp>
         await ApplyAsync(await PostAsync($"/api/units/{unitId}/excel/onboarding", list));
         var line1 = await app.WithDbAsync(db => db.Assets.Where(a => a.Tag == "41-0001-HCX-6\"-61055-N").Select(a => a.Id).FirstAsync());
         (await admin.PatchAsJsonAsync($"/api/assets/{line1}", new { changes = new[] { new { field = "ActionBy", from = (string?)null, to = "Petrofac" } } })).EnsureSuccessStatusCode();
+        (await admin.PatchAsJsonAsync($"/api/assets/{line1}", new { changes = new[] { new { field = "PreservationRemarks", from = (string?)null, to = "Spool at workshop" } } })).EnsureSuccessStatusCode();
 
         var response = await admin.GetAsync($"/api/units/{unitId}/excel/piping/export");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -168,15 +169,17 @@ public sealed class PipingListTests : IClassFixture<TestApp>
             // The default template: Action By between EM Walkdown Status and Bulk liquid drained.
             var exported = Headers.ToList();
             exported.Insert(exported.IndexOf("Bulk liquid drained"), "Action By");
-            Assert.Equal(exported.Append("Nitrogen Blanket").Append("Key"), table.HeadersRow().Cells().Select(c => c.GetString()));
+            Assert.Equal(exported.Append("Nitrogen Blanket").Append("Preservation Remarks").Append("Key"), table.HeadersRow().Cells().Select(c => c.GetString()));
             Assert.Equal(2, table.HeadersRow().RowNumber());
             Assert.Equal(2, table.HeadersRow().FirstCell().Address.ColumnNumber);
-            Assert.True(wb.Worksheet("Line List").Column(15).IsHidden);
+            Assert.True(wb.Worksheet("Line List").Column(16).IsHidden);
             var rows = table.DataRange.Rows().ToList();
             Assert.Equal(3, rows.Count);
             Assert.Equal("LEAN SOLVENT (LEAN AMINE)", rows[1].Field("Process Description").GetString());
             Assert.Equal("Petrofac", rows[0].Field("Action By").GetString());
             Assert.Equal("", rows[1].Field("Action By").GetString());
+            Assert.Equal("Spool at workshop", rows[0].Field("Preservation Remarks").GetString());
+            Assert.Equal("", rows[1].Field("Preservation Remarks").GetString());
             Assert.Contains(wb.Worksheet("Line List").DataValidations, v => v.Ranges.Any(r => r.FirstCell().Address.ColumnNumber == 9));   // Action By list
             Assert.Equal("Yes", rows[0].Field("Bulk liquid drained").GetString());
             Assert.Equal("", rows[2].Field("Bulk liquid drained").GetString());
@@ -204,12 +207,15 @@ public sealed class PipingListTests : IClassFixture<TestApp>
             rows[2].Field("Cleaning Required ?").SetValue("Sandblasting");
             rows[1].Field("Action By").SetValue("enermech");
             rows[2].Field("Action By").SetValue("Nobody");
+            rows[0].Field("Preservation Remarks").SetValue("Edited in the file");
+            rows[1].Field("Preservation Remarks").SetValue("Waiting for scaffolding");
             using var ms = new MemoryStream();
             wb.SaveAs(ms);
             bytes = ms.ToArray();
         }
         var line2 = await app.WithDbAsync(db => db.Assets.Where(a => a.Tag == "41-0002-LS-2\"-61055-N").Select(a => a.Id).FirstAsync());
         (await admin.PatchAsJsonAsync($"/api/assets/{line2}", new { changes = new[] { new { field = "PidNumber", from = "41-00-2", to = "41-00-7" } } })).EnsureSuccessStatusCode();
+        (await admin.PatchAsJsonAsync($"/api/assets/{line1}", new { changes = new[] { new { field = "PreservationRemarks", from = "Spool at workshop", to = "Edited in the app" } } })).EnsureSuccessStatusCode();
 
         var preview = await PostAsync($"/api/units/{unitId}/excel/import", bytes);
         Assert.Equal("Previewed", preview.GetProperty("run").GetProperty("status").GetString());
@@ -218,11 +224,15 @@ public sealed class PipingListTests : IClassFixture<TestApp>
         Assert.Contains(changes, c => c is { Tag: "41-0003-LS-3\"-61055-N", Field: "Cleaning Required", Outcome: "Invalid" });
         Assert.Contains(changes, c => c is { Tag: "41-0003-LS-3\"-61055-N", Field: "ActionBy", Outcome: "Invalid" });   // not in the K Data list
         Assert.Contains(changes, c => c is { Tag: "41-0002-LS-2\"-61055-N", Field: "ActionBy", Outcome: "Applied", NewValue: "Enermech" });
-        Assert.Equal(5, changes.Count(c => c.Outcome == "Applied"));
+        Assert.Contains(changes, c => c is { Tag: "41-0001-HCX-6\"-61055-N", Field: "PreservationRemarks", Outcome: "Conflict" });
+        Assert.Contains(changes, c => c is { Tag: "41-0002-LS-2\"-61055-N", Field: "PreservationRemarks", Outcome: "Applied", NewValue: "Waiting for scaffolding" });
+        Assert.Equal(6, changes.Count(c => c.Outcome == "Applied"));
 
         await ApplyAsync(preview);
         var r1 = await RowAsync(unitId, "41-0001-HCX-6\"-61055-N");
         Assert.Equal("Yes", r1.GetProperty("custom").GetProperty("Cleaned").GetString());
+        Assert.Equal("Edited in the app", r1.GetProperty("preservationRemarks").GetString());
+        Assert.Equal("Waiting for scaffolding", (await RowAsync(unitId, "41-0002-LS-2\"-61055-N")).GetProperty("preservationRemarks").GetString());
         Assert.Equal("Line cut\nSpool dropped", r1.GetProperty("currentActivity").GetString());
         Assert.Equal("Yes", (await RowAsync(unitId, "41-0002-LS-2\"-61055-N")).GetProperty("custom").GetProperty("InspectionDone").GetString());
         var r3 = await RowAsync(unitId, "41-0003-LS-3\"-61055-N");
@@ -572,6 +582,10 @@ public sealed class PipingListTests : IClassFixture<TestApp>
             [3, s4, "39-00-30-194", "HC", "", null, "Completed", null, "No", "Hydromilling", null],
             [4, alone, "39-00-30-196", "LS", "", null, null, null, "No", "TBC", null])));
         var ids = await app.WithDbAsync(db => db.Assets.Where(a => a.Tag!.StartsWith("39-2089-")).ToDictionaryAsync(a => a.Tag!, a => a.Id));
+        async Task RemarkAsync(string tag, string? from, string to) => (await admin.PatchAsJsonAsync($"/api/assets/{ids[tag]}",
+            new { changes = new[] { new { field = "PreservationRemarks", from, to } } })).EnsureSuccessStatusCode();
+        await RemarkAsync(s2, null, "Drained");
+        await RemarkAsync(s8, null, "Cut at flange");
 
         // The register sends the same group key for the three sections.
         var keys = new[] { s2, s4, s8, alone }.Select(async t => (await RowAsync(unitId, t)).GetProperty("line").GetProperty("groupKey").GetString()).Select(t => t.Result).ToList();
@@ -591,6 +605,7 @@ public sealed class PipingListTests : IClassFixture<TestApp>
             Assert.Equal("Mixed", group.Field("Cleaning Required ?").GetString());
             Assert.Equal("Mixed", group.Field("Bulk liquid drained").GetString());
             Assert.Equal("Completed", group.Field("EM Walkdown Status").GetString());
+            Assert.Equal($"{s2}: Drained / {s8}: Cut at flange", group.Field("Preservation Remarks").GetString());   // each line's own, not Mixed
             Assert.Equal(3, group.Field("Key").GetString().Split(',').Length);
             Assert.Equal(Enumerable.Range(1, rows.Count).Select(i => (double)i), rows.Select(r => r.Field("Sr. No.").GetDouble()));   // counted 1, 2, 3…
             Assert.Equal("Yes", wb.Worksheet("_meta").Column(1).CellsUsed().Single(c => c.GetString() == "Grouped").CellRight().GetString());
@@ -609,6 +624,20 @@ public sealed class PipingListTests : IClassFixture<TestApp>
         Assert.DoesNotContain(changes, c => c.Tag.StartsWith("39-2089") && c.Field != "Cleaned");   // nothing else came from the group row
         Assert.Equal("39-00-30-195", (await RowAsync(unitId, s8)).GetProperty("line").GetProperty("pidNumber").GetString());
         Assert.Equal("Hydromilling", (await RowAsync(unitId, s4)).GetProperty("custom").GetProperty("CleaningRequired").GetString());
+
+        // The remarks cell of the group changed: the new text is written to every line of the row.
+        var again = await (await admin.GetAsync($"/api/units/{unitId}/excel/piping/export?grouped=true")).Content.ReadAsByteArrayAsync();
+        using (var wb = new XLWorkbook(new MemoryStream(again)))
+        {
+            wb.Worksheet("Line List").Table("Table1").DataRange.Rows().Single(r => r.Field("Tag No").GetString().Contains("39-2089"))
+                .Field("Preservation Remarks").SetValue("All drained");
+            using var ms = new MemoryStream();
+            wb.SaveAs(ms);
+            again = ms.ToArray();
+        }
+        var remarks = Changes(await ApplyAsync(await PostAsync($"/api/units/{unitId}/excel/import", again)));
+        Assert.Equal([s2, s4, s8], remarks.Where(c => c is { Field: "PreservationRemarks", Outcome: "Applied", NewValue: "All drained" }).Select(c => c.Tag).Order());
+        Assert.Equal(3, remarks.Count);
 
         // A value set on the group in the app goes to each section (bulk edit of a custom field).
         var bulk = await admin.PostAsJsonAsync("/api/bulk/apply", new { assetIds = ids.Values, field = "cf:CleaningRequired", value = "hydromilling" });

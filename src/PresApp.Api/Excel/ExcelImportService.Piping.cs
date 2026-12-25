@@ -68,7 +68,7 @@ public sealed partial class ExcelImportService
                 members.Add(baseRow);
             }
             var shown = members.SelectMany(m => m.Values.Keys).Distinct()
-                .ToDictionary(k => k, k => PipingLayout.GroupText(members.Select(m => m.Values.GetValueOrDefault(k)).ToList(), PipingLayout.Joins(k)));
+                .ToDictionary(k => k, k => PipingLayout.GroupText(k, members.Select(m => (m.Tag ?? m.Code, m.Values.GetValueOrDefault(k))).ToList()));
             shown[TagKey] = string.Join('\n', members.Select(m => m.Tag ?? m.Code));
             foreach (var m in members) rows.Add((i, m, row, shown, members.Count > 1));
         }
