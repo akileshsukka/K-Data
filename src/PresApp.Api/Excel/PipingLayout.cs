@@ -54,6 +54,7 @@ public static class PipingLayout
     public const string ProcessCodeHeader = "Process Code";
     public const string ProcessDescriptionHeader = "Process Description";
     public const string N2BlanketHeader = "Nitrogen Blanket";
+    public const string RemarksHeader = "Preservation Remarks";
 
     public static readonly IReadOnlyList<PipingColumn> Columns =
     [
@@ -70,6 +71,7 @@ public static class PipingLayout
         new(CleaningRequiredHeader, PipingRole.Custom, PipingFieldKeys.CleaningRequired, 15),
         new(CleanedHeader, PipingRole.Custom, PipingFieldKeys.Cleaned, 10),
         new(N2BlanketHeader, PipingRole.N2Blanket, null, 11),
+        new(RemarksHeader, PipingRole.Field, nameof(AssetPreservation.PreservationRemarks), 40),
     ];
 
     /// <summary>"Yes" when G4 (N2 blanketing) is Completed, otherwise empty.</summary>
@@ -123,6 +125,15 @@ public static class PipingLayout
         }
         return values.Skip(1).All(v => Same(v, values[0])) ? values[0] : Mixed;
     }
+
+    /// <summary>
+    /// What a grouped row shows in one column, from the value of each of its lines (line number, value). Remarks that differ are
+    /// written with each line's number, as in the register ("39-0001-…: Drained / 39-0002-…: Cut"); see <see cref="GroupedRows.Combine"/>.
+    /// </summary>
+    public static string? GroupText(string baseKey, IReadOnlyList<(string Tag, string? Value)> lines) =>
+        baseKey == nameof(AssetPreservation.PreservationRemarks)
+            ? GroupedRows.Combine(PreservationFields.Find(baseKey)!, lines)
+            : GroupText(lines.Select(l => l.Value).ToList(), Joins(baseKey));
 
     /// <summary>Columns whose values are listed together in a grouped row (P&amp;ID).</summary>
     public static bool Joins(string baseKey) => baseKey == nameof(PipelineDetail.PidNumber);

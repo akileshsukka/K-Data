@@ -22,7 +22,7 @@ public sealed class PipingWorkbookExporter(PresAppDbContext db, TimeProvider clo
     /// <param name="grouped">
     /// One row per size group (<see cref="LineNumber.GroupKey"/>): the line numbers in one cell, one per line, the P&amp;IDs
     /// listed together and each other value shown once when all the lines have it (<see cref="PipingLayout.Mixed"/> when
-    /// not). The hidden Key holds the ids of all the lines of the row, so the import writes each line on its own.
+    /// not; remarks that differ are written with each line's number). The hidden Key holds the ids of all the lines of the row, so the import writes each line on its own.
     /// </param>
     /// <param name="inactiveIds">
     /// Given: the inactive lines chosen in the register, listed as a read-only report (<see cref="InactiveListExport"/>):
@@ -70,7 +70,7 @@ public sealed class PipingWorkbookExporter(PresAppDbContext db, TimeProvider clo
         {
             var g = groups[i];
             var a = g[0];
-            string? Shown(Func<Asset, string?> pick, bool join = false) => PipingLayout.GroupText(g.Select(pick).ToList(), join);
+            string? Shown(Func<Asset, string?> pick) => PipingLayout.GroupText(g.Select(pick).ToList());
             var row = body.Row(i + 1);
             var service = a.Pipeline?.Service ?? LineNumber.Parse(a.Tag)?.Service;
             for (var c = 0; c < headers.Count; c++)
@@ -96,7 +96,7 @@ public sealed class PipingWorkbookExporter(PresAppDbContext db, TimeProvider clo
                     case PipingRole.N2Blanket: cell.SetValue(Shown(PipingLayout.N2Blanket) ?? ""); break;
                     default:
                         cell.Style.NumberFormat.Format = "@";
-                        cell.SetValue(Shown(x => PipingLayout.Display(col, x, defs), PipingLayout.Joins(col.BaseKey)) ?? "");
+                        cell.SetValue(PipingLayout.GroupText(col.BaseKey, g.Select(x => (x.Tag ?? x.Code, PipingLayout.Display(col, x, defs))).ToList()) ?? "");
                         if (g.Count > 1) cell.Style.Alignment.WrapText = true;
                         break;
                 }

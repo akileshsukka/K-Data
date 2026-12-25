@@ -40,6 +40,7 @@ public static class PipingTemplate
         [PipingLayout.CleaningRequiredHeader] = ["cleaningrequired", "cleaningscope"],
         [PipingLayout.CleanedHeader] = ["cleaned", "cleaningdone", "cleaningperformed"],
         [PipingLayout.N2BlanketHeader] = ["nitrogenblanket", "n2blanket", "n2blanketed", "nitrogenblanketed", "nitrogenblanket05barg", "n2blanket05barg"],
+        [PipingLayout.RemarksHeader] = ["preservationremarks", "preservationremark"],
     };
 
     /// <summary>
