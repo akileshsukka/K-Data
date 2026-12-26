@@ -11,7 +11,7 @@ import { AdminTabs } from "./AdminTabs";
 
 const kindLabel = {
   Mechanical: "Mechanical (G1–G8) · Equipment and Pipeline registers",
-  Electrical: "Electrical motors (E1–E8) · E&I register",
+  Electrical: "Electrical (E1–E8) · E&I register, motors and the instruments of the units without Form Y3",
   ShaftRotation: "Shaft rotation ITR (Form SR1) · Equipment register, disciplines with shaft rotation",
   Instrumentation: "Instrumentation ITR (Form Y3, E1–E10) · E&I register, instruments of the units shown",
 } as const;
