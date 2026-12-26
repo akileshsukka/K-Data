@@ -42,7 +42,8 @@ public sealed record GateFormGenerateRequest(string? Kind, IReadOnlyList<GateFor
 /// <summary>
 /// Printable section acceptance gate forms (Word), one page per asset:
 /// <list type="bullet">
-/// <item><b>Mechanical</b> (G1–G8): equipment and lines. <b>Electrical</b> (E1–E8): E&amp;I items of discipline Electrical (motors).</item>
+/// <item><b>Mechanical</b> (G1–G8): equipment and lines. <b>Electrical</b> (E1–E8): E&amp;I items of discipline Electrical (motors), and the
+/// instruments of the units without Form Y3 (39 and 541), which have the same 8 steps.</item>
 /// <item><b>Instrumentation ITR</b> (Form Y3, E1–E10): the instruments with those 10 steps (units 31, 32, 41 and 42, GateSteps).</item>
 /// <item>Template per plant and kind: the active uploaded version, or the built-in one (the client forms of Nov 2026).</item>
 /// <item>Unit values (Admin → Gate forms): source document of each form (the electrical and instrumentation ones fall back to the mechanical one) and
@@ -376,8 +377,9 @@ public sealed partial class GateFormService(PresAppDbContext db, TimeProvider cl
                 : !a.IsActive ? "It is inactive."
                 : kind == GateFormKind.Mechanical && a.Type is not (AssetType.Equipment or AssetType.Pipeline) ? "E&I items have their own forms (electrical, instrumentation)."
                 : kind == GateFormKind.Electrical && a.Type != AssetType.ElectricalInstrument ? "Only E&I items use the electrical form."
-                : kind == GateFormKind.Electrical && !string.Equals(a.Discipline, ElectricalDiscipline, StringComparison.OrdinalIgnoreCase)
-                    ? $"Only discipline {ElectricalDiscipline} (motors) has this form; this item is {a.Discipline}."
+                : kind == GateFormKind.Electrical && itr ? "The instruments of this unit have their own form (Instrumentation ITR, Form Y3)."
+                : kind == GateFormKind.Electrical && !HasElectricalForm(a.Discipline)
+                    ? $"Only disciplines {ElectricalDiscipline} and {GateSteps.InstrumentationDiscipline} have this form; this item is {a.Discipline}."
                 : kind == GateFormKind.Instrumentation && !itr
                     ? $"Only the instruments with the 10 steps of Form Y3 have this form (discipline {GateSteps.InstrumentationDiscipline}, units that have it); this item is {a.Discipline}."
                 : kind == GateFormKind.ShaftRotation && a.Type != AssetType.Equipment ? "Only equipment has the shaft rotation ITR."
@@ -390,6 +392,11 @@ public sealed partial class GateFormService(PresAppDbContext db, TimeProvider cl
         }
         return (assets, skipped);
     }
+
+    /// <summary>Disciplines printed in the electrical form; an instrument with Form Y3 is refused before this.</summary>
+    private static bool HasElectricalForm(string discipline) =>
+        string.Equals(discipline, ElectricalDiscipline, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(discipline.Trim(), GateSteps.InstrumentationDiscipline, StringComparison.OrdinalIgnoreCase);
 
     private async Task<Unit> UnitAsync(int unitId, CancellationToken ct) =>
         await db.Units.AsNoTracking().Include(u => u.Plant).FirstOrDefaultAsync(u => u.Id == unitId, ct) ?? throw ApiProblem.NotFound("Unit");

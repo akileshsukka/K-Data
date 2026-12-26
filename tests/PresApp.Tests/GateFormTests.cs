@@ -159,6 +159,31 @@ public sealed class GateFormTests : IClassFixture<TestApp>
         }
     }
 
+    [Theory]
+    [InlineData("Unit 39", "39", "039")]
+    [InlineData("Unit 541", "541", "541")]
+    public async Task Instruments_of_the_units_without_form_Y3_print_the_electrical_form(string unit, string number, string recordUnit)
+    {
+        var unitId = await UnitAsync(unit);
+        var instrument = await CreateAsync(unitId, "ElectricalInstrument", "Instrumentation", $"{number}-PT-951");
+        var pending = await CreateAsync(unitId, "ElectricalInstrument", "E&I", $"{number}-JB-951");
+
+        var prepared = await PrepareAsync(admin, unitId, "Electrical", instrument, pending);
+        Assert.Equal(1, prepared.GetProperty("rows").GetArrayLength());
+        Assert.Equal($"{number}-JB-951", Assert.Single(prepared.GetProperty("skipped").EnumerateArray()).GetProperty("tag").GetString());
+        Assert.Equal(0, (await PrepareAsync(admin, unitId, "Instrumentation", instrument)).GetProperty("rows").GetArrayLength());
+
+        var doc = await GenerateAsync(admin, unitId, "Electrical",
+            new { assetId = instrument, recordNo = (string?)null, date = "2026-12-26", section = (string?)null, workPack = (string?)null });
+        var page = Assert.Single(doc.Pages);
+        Assert.Contains($"UNIT {number} PRESERVATION", doc.Header);
+        Assert.Contains($"Equipment Tag Number {number}-PT-951", page);
+        Assert.Contains($"Tag Description Item {number}-PT-951", page);
+        // The number is the one of its own discipline, kept with the asset (this form does not print it).
+        var entry = await app.WithDbAsync(db => db.GateFormEntries.AsNoTracking().SingleAsync(e => e.AssetId == instrument));
+        Assert.StartsWith($"ITR-{recordUnit}-INST-", entry.RecordNo);
+    }
+
     [Fact]
     public async Task Electrical_source_falls_back_to_the_mechanical_source()
     {

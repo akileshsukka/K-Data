@@ -358,10 +358,12 @@ function RegisterView({ unitId, type }: { unitId: number; type: AssetType }) {
   // Bulk edit, groups and the E7 report work on the active ones only.
   const activeSelected = all.filter((r) => r.isActive && selected.has(r.id)).map((r) => r.id);
   const inactiveSelected = all.filter((r) => !r.isActive && selected.has(r.id)).map((r) => r.id);
-  // Gate verification forms: G1–G8 for equipment and lines; on the E&I register, E1–E8 for the electrical items (motors) only.
+  // Gate verification forms: G1–G8 for equipment and lines; on the E&I register, E1–E8 for the electrical items (motors)
+  // and the instruments of the units without Form Y3 (39 and 541); the instruments with it have their own form below.
   const formKind = type === "ElectricalInstrument" ? "Electrical" : "Mechanical";
   const formIds = type === "ElectricalInstrument"
-    ? all.filter((r) => r.isActive && selected.has(r.id) && r.discipline.toLowerCase() === "electrical").map((r) => r.id)
+    ? all.filter((r) => r.isActive && selected.has(r.id) && (r.discipline.toLowerCase() === "electrical"
+        || (r.discipline.trim().toLowerCase() === "instrumentation" && !isInstrumentationItr(r.gates.length)))).map((r) => r.id)
     : activeSelected;
   // Shaft Rotation ITR (Form SR1): the selected equipment whose discipline has it (Rotating, Package Mechanical).
   const rotationDisciplines = new Set(disciplines.data?.filter((d) => d.hasShaftRotation).map((d) => d.name.toLowerCase()));
@@ -438,7 +440,7 @@ function RegisterView({ unitId, type }: { unitId: number; type: AssetType }) {
             )}
             {session.can(Perm.excelExport) && formIds.length > 0 && (
               <Button variant="secondary" onClick={() => setGateForms(true)}
-                title={type === "ElectricalInstrument" ? "Printable gate forms (E1–E8) of the selected electrical items, one page each" : "Printable gate forms (G1–G8), one page per selected asset"}>
+                title={type === "ElectricalInstrument" ? "Printable gate forms (E1–E8) of the selected electrical items and instruments, one page each" : "Printable gate forms (G1–G8), one page per selected asset"}>
                 Gate forms ({formIds.length})
               </Button>
             )}
