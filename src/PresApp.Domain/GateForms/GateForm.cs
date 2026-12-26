@@ -7,7 +7,7 @@ namespace PresApp.Domain.GateForms;
 
 /// <summary>
 /// Printable form (Word): the section acceptance gate forms <see cref="Mechanical"/> (G1–G8, Equipment and Pipeline registers)
-/// and <see cref="Electrical"/> (E1–E8, electrical motors of the E&amp;I register and instruments of the units without Form Y3), the <see cref="ShaftRotation"/> ITR
+/// and <see cref="Electrical"/> (E1–E8, electrical motors of the E&amp;I register), the <see cref="ShaftRotation"/> ITR
 /// (Form SR1) of the equipment whose discipline has it (Rotating, Package Mechanical), and the <see cref="Instrumentation"/> ITR
 /// (Form Y3, E1–E10) of the instruments that have those 10 steps (<see cref="GateSteps"/>).
 /// </summary>

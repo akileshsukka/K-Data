@@ -117,7 +117,7 @@ Each gate of each asset can hold signed documents (PDF or photos: JPG, PNG, HEIC
 
 ## Gate forms (Word)
 
-Printable section acceptance gate forms, one page per selected asset: select rows in the Equipment or Pipeline Register (form G1–G8) or electrical items (discipline Electrical; also Instrumentation in the units without Form Y3, 39 and 541) in the E&I Register (form E1–E8) and click **Gate forms**.
+Printable section acceptance gate forms, one page per selected asset: select rows in the Equipment or Pipeline Register (form G1–G8) or electrical items (discipline Electrical) in the E&I Register (form E1–E8) and click **Gate forms**.
 
 - Each row starts from what was saved for the asset; System / circuit / section is the tag (line number for lines), Work pack / P&ID rev. the P&ID number of a line. Record No. and date can be set for all rows at once or row by row. Dates print as 25/11/2026; an empty field prints the blank line of the form.
 - Generating saves the values with the assets (roles with `assets.edit`; they show in the asset history). Downloading needs `excel.export`.
