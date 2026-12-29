@@ -14,13 +14,13 @@ export function GateStatus({ value, compact = false }: { value: string | null | 
 }
 
 /**
- * Electrical & Instrumentation items call their steps E1–E8 (E1–E10 for the instruments with Form Y3) instead of G1–G8. Only the label changes:
+ * Electrical & Instrumentation items call their steps E1–E8 instead of G1–G8. Only the label changes:
  * the values are stored in the same gate fields (and go to the Excel EIList as E1-Status…).
  */
 export const gatePrefix = (type: string | null | undefined) => (type === "ElectricalInstrument" ? "E" : "G");
 
-/** More than 8 steps: an instrument with Form Y3, whose steps have their own names and one signed document for all. */
-export const isInstrumentationItr = (steps: number) => steps > 8;
+/** An instrument: its 8 steps are the ones of Form Y3, with their own names and one signed ITR for all. */
+export const isInstrumentationItr = (discipline: string | null | undefined) => discipline?.trim().toLowerCase() === "instrumentation";
 
 /** "G4" → "E4" for E&I items; New and Removed from Site stay as they are. */
 export const gateText = (value: string, type: string | null | undefined) =>

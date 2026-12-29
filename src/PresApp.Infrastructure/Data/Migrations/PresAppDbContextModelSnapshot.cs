@@ -407,8 +407,6 @@ namespace PresApp.Infrastructure.Data.Migrations
 
                     b.HasIndex("DashboardCategoryId");
 
-                    b.HasIndex("G10Status");
-
                     b.HasIndex("G1Status");
 
                     b.HasIndex("G2Status");
@@ -424,8 +422,6 @@ namespace PresApp.Infrastructure.Data.Migrations
                     b.HasIndex("G7Status");
 
                     b.HasIndex("G8Status");
-
-                    b.HasIndex("G9Status");
 
                     b.ToTable("AssetPreservation", (string)null);
                 });
@@ -1084,9 +1080,6 @@ namespace PresApp.Infrastructure.Data.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
-                    b.Property<bool>("HasInstrumentationItr")
-                        .HasColumnType("bit");
-
                     b.Property<bool>("IsActive")
                         .HasColumnType("bit");
 
@@ -1192,6 +1185,9 @@ namespace PresApp.Infrastructure.Data.Migrations
 
                     b.Property<int?>("Gate")
                         .HasColumnType("int");
+
+                    b.Property<bool>("IsSignedItr")
+                        .HasColumnType("bit");
 
                     b.Property<DateTime>("LinkedAtUtc")
                         .HasColumnType("datetime2");

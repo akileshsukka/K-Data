@@ -13,7 +13,7 @@ const kindLabel = {
   Mechanical: "Mechanical (G1–G8) · Equipment and Pipeline registers",
   Electrical: "Electrical motors (E1–E8) · E&I register",
   ShaftRotation: "Shaft rotation ITR (Form SR1) · Equipment register, disciplines with shaft rotation",
-  Instrumentation: "Instrumentation ITR (Form Y3, E1–E10) · E&I register, instruments of the units shown",
+  Instrumentation: "Instrumentation ITR (Form Y3, E1–E8) · E&I register, instruments",
 } as const;
 
 const markers: [string, string][] = [
@@ -58,7 +58,7 @@ export function GateFormsPage() {
 
       <section className="mt-6 rounded-lg border border-line bg-panel">
         <h2 className="px-5 pt-5 text-xl font-semibold">Values of each unit</h2>
-        <p className="px-5 pt-1 text-muted">Printed on every form of the unit. The mechanical source is also the DNV doc. of the shaft rotation ITR. The electrical and instrumentation sources left empty use the mechanical one (the same source document). The instrumentation source is only for the units whose instruments have Form Y3 (10 steps). The documents number is the same for every motor of the unit. A unit without a source or documents number can still print its forms, with them left empty, after a warning.</p>
+        <p className="px-5 pt-1 text-muted">Printed on every form of the unit. The mechanical source is also the DNV doc. of the shaft rotation ITR. The electrical and instrumentation sources left empty use the mechanical one (the same source document). The documents number is the same for every motor of the unit. A unit without a source or documents number can still print its forms, with them left empty, after a warning.</p>
         <div className="mt-3 overflow-x-auto">
           <table className="w-full min-w-[64rem] text-left">
             <thead className="text-sm text-muted">
@@ -235,13 +235,11 @@ function SettingRow({ s, instrumentDocs }: { s: GateFormUnitSetting; instrumentD
       <td className="px-4 py-2.5"><TextInput value={v.electricalSource} placeholder={v.mechanicalSource.trim() ? `Mechanical: ${v.mechanicalSource.trim()}` : "Not set"} title="Left empty, the electrical form prints the mechanical source" onChange={(e) => setV({ ...v, electricalSource: e.target.value })} /></td>
       <td className="px-4 py-2.5"><TextInput value={v.electricalDocumentsNo} placeholder="Not set" title="Printed on every electrical form of the unit; the mechanical form has no documents number" onChange={(e) => setV({ ...v, electricalDocumentsNo: e.target.value })} /></td>
       <td className="px-4 py-2.5">
-        {s.hasInstrumentationItr
-          ? <TextInput value={v.instrumentationSource} placeholder={v.mechanicalSource.trim() ? `Mechanical: ${v.mechanicalSource.trim()}` : "Not set"} title="Left empty, the instrumentation ITR prints the mechanical source" onChange={(e) => setV({ ...v, instrumentationSource: e.target.value })} />
-          : <span className="text-sm text-muted" title="The instruments of this unit have 8 steps and no Form Y3">—</span>}
+        <TextInput value={v.instrumentationSource} placeholder={v.mechanicalSource.trim() ? `Mechanical: ${v.mechanicalSource.trim()}` : "Not set"} title="Left empty, the instrumentation ITR prints the mechanical source" onChange={(e) => setV({ ...v, instrumentationSource: e.target.value })} />
       </td>
       {instrumentDocs && (
         <td className="px-4 py-2.5">
-          {s.hasInstrumentationItr && <TextInput value={v.instrumentationDocumentsNo} placeholder="Not set" onChange={(e) => setV({ ...v, instrumentationDocumentsNo: e.target.value })} />}
+          <TextInput value={v.instrumentationDocumentsNo} placeholder="Not set" onChange={(e) => setV({ ...v, instrumentationDocumentsNo: e.target.value })} />
         </td>
       )}
       <td className="px-4 py-2.5 text-right"><Button variant="secondary" busy={save.isPending} disabled={!dirty} onClick={() => save.mutate()}>Save</Button></td>

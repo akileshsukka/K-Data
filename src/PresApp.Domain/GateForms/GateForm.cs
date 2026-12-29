@@ -9,7 +9,7 @@ namespace PresApp.Domain.GateForms;
 /// Printable form (Word): the section acceptance gate forms <see cref="Mechanical"/> (G1–G8, Equipment and Pipeline registers)
 /// and <see cref="Electrical"/> (E1–E8, electrical motors of the E&amp;I register), the <see cref="ShaftRotation"/> ITR
 /// (Form SR1) of the equipment whose discipline has it (Rotating, Package Mechanical), and the <see cref="Instrumentation"/> ITR
-/// (Form Y3, E1–E10) of the instruments that have those 10 steps (<see cref="GateSteps"/>).
+/// (Form Y3, E1–E8) of the instruments, in every unit (<see cref="GateSteps"/>).
 /// </summary>
 public enum GateFormKind
 {
@@ -69,7 +69,7 @@ public class GateFormUnitSetting
     public string? InstrumentationSource { get; set; }
 
     /// <summary>
-    /// Documents number of the instrumentation ITR. The client's form of 14-Dec-2026 does not print it: it is used once a
+    /// Documents number of the instrumentation ITR. The client's form does not print it: it is used once a
     /// template with that field is uploaded.
     /// </summary>
     public string? InstrumentationDocumentsNo { get; set; }

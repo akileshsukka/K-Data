@@ -263,12 +263,11 @@ function RegisterView({ unitId, type }: { unitId: number; type: AssetType }) {
   const outsideCard = useMemo(() => (card.data ? card.data.assetIds.filter((id) => !allIds.has(id)).length : 0), [card.data, allIds]);
   const distinct = (pick: (r: RegisterRow) => string | null) => [...new Set(all.map(pick).filter((v): v is string => !!v))].sort();
   const showLaterGates = all.some((r) => r.gates.slice(4).some(Boolean));
-  // E&I items always show their 8 steps (E1–E8), or 10 when the unit has instruments with Form Y3 (the others leave E9 and
-  // E10 blank); equipment and lines show G5–G8 only once someone uses them.
-  const gateCount = type === "ElectricalInstrument" ? all.reduce((n, r) => Math.max(n, r.gates.length), 8) : showLaterGates ? 8 : 4;
-  const stepNames = useInstrumentationSteps(isInstrumentationItr(gateCount));
-  /** What the step of this row verifies (instruments with Form Y3): the columns are shared with the electrical items. */
-  const stepName = (r: RegisterRow, i: number) => (isInstrumentationItr(r.gates.length) && stepNames?.[i] ? `${step}${i + 1} ${stepNames[i]}` : undefined);
+  // E&I items always show their 8 steps (E1–E8); equipment and lines show G5–G8 only once someone uses them.
+  const gateCount = type === "ElectricalInstrument" || showLaterGates ? 8 : 4;
+  const stepNames = useInstrumentationSteps(all.some((r) => isInstrumentationItr(r.discipline)));
+  /** What the step of this row verifies (instruments): the columns are shared with the electrical items. */
+  const stepName = (r: RegisterRow, i: number) => (isInstrumentationItr(r.discipline) && stepNames?.[i] ? `${step}${i + 1} ${stepNames[i]}` : undefined);
   const step = gatePrefix(type);
   // With gates chosen, the documentation filter looks at those gates only ("E7 document pending").
   const docGates = f.gates.filter((g) => g <= gateCount).sort((a, b) => a - b).map((g) => `${step}${g}`).join(" + ");
@@ -368,8 +367,8 @@ function RegisterView({ unitId, type }: { unitId: number; type: AssetType }) {
   const rotationIds = type === "Equipment"
     ? all.filter((r) => r.isActive && selected.has(r.id) && rotationDisciplines.has(r.discipline.toLowerCase())).map((r) => r.id)
     : [];
-  // Instrumentation ITR (Form Y3): the selected instruments that have its 10 steps.
-  const instrumentIds = all.filter((r) => r.isActive && selected.has(r.id) && isInstrumentationItr(r.gates.length)).map((r) => r.id);
+  // Instrumentation ITR (Form Y3): the selected instruments.
+  const instrumentIds = all.filter((r) => r.isActive && selected.has(r.id) && isInstrumentationItr(r.discipline)).map((r) => r.id);
   const [deleting, setDeleting] = useState(false);
 
   // Deactivate / reactivate in bulk: nothing is deleted, the assets come back with "Inactive only" + Reactivate.
@@ -444,7 +443,7 @@ function RegisterView({ unitId, type }: { unitId: number; type: AssetType }) {
             )}
             {session.can(Perm.excelExport) && instrumentIds.length > 0 && (
               <Button variant="secondary" onClick={() => setInstrumentForms(true)}
-                title="Instrumentation ITR (Form Y3, E1–E10) of the selected instruments, one page each">
+                title="Instrumentation ITR (Form Y3, E1–E8) of the selected instruments, one page each">
                 Instrumentation ITR ({instrumentIds.length})
               </Button>
             )}

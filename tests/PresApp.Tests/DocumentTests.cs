@@ -18,11 +18,17 @@ public sealed class DocumentTests : IClassFixture<TestApp>
 
     private static byte[] Pdf(string text) => Encoding.ASCII.GetBytes($"%PDF-1.7\n% {text}\n%%EOF\n");
 
-    private async Task<string> CreateAssetAsync(string tag)
+    private async Task<string> CreateAssetAsync(string tag, string type = "Equipment", string discipline = "Static")
     {
         var unitId = await app.WithDbAsync(db => db.Units.Where(u => u.Name == "Unit 39").Select(u => u.Id).FirstAsync());
-        var disciplineId = await app.WithDbAsync(db => db.Disciplines.Where(d => d.Name == "Static").Select(d => d.Id).FirstAsync());
-        var response = await app.ClientFor(TestApp.AdminEmail).PostAsJsonAsync("/api/assets", new { type = "Equipment", unitId, disciplineId, tag });
+        var disciplineId = await app.WithDbAsync(async db =>
+        {
+            var d = await db.Disciplines.FirstAsync(x => x.Name == discipline);
+            d.Prefix ??= "IN";
+            await db.SaveChangesAsync();
+            return d.Id;
+        });
+        var response = await app.ClientFor(TestApp.AdminEmail).PostAsJsonAsync("/api/assets", new { type, unitId, disciplineId, tag });
         response.EnsureSuccessStatusCode();
         return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
     }
@@ -100,17 +106,134 @@ public sealed class DocumentTests : IClassFixture<TestApp>
             new object[] { new { assetId = a, gate = 2 }, new { assetId = a, gate = 3 }, new { assetId = b, gate = (int?)null } }))).Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal(3, first.GetProperty("links").GetArrayLength());
 
-        // Same bytes again for asset B gate 2: no second copy, the link is added to the same document.
+        // Same bytes again for asset B gate 2: no second copy. It was a general document of B and now it is its signed ITR.
         var again = await (await engineer.PostAsync("/api/documents", Upload(content, "copy.pdf", new[] { new { assetId = b, gate = 2 } })))
             .Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal(first.GetProperty("id").GetString(), again.GetProperty("id").GetString());
-        Assert.Equal(4, again.GetProperty("links").GetArrayLength());
+        Assert.Equal(3, again.GetProperty("links").GetArrayLength());
         Assert.Equal(1, await app.WithDbAsync(db => db.Documents.CountAsync(d => d.Sha256 == db.Documents.First(x => x.Id == Guid.Parse(first.GetProperty("id").GetString()!)).Sha256)));
 
         var gatesOfB = await app.WithDbAsync(db => db.GateDocuments.Where(d => d.AssetId == Guid.Parse(b)).ToListAsync());
         Assert.Equal(DocumentationStatus.Received, Assert.Single(gatesOfB).Status);
         Assert.Single((await engineer.GetFromJsonAsync<JsonElement>($"/api/assets/{b}/documents")).EnumerateArray());
     }
+
+    [Fact]
+    public async Task An_additional_document_never_changes_the_documentation_and_its_type_can_be_corrected()
+    {
+        var engineer = await ClientWithRoleAsync("doc.engineer5@enermech.com", RoleNames.Engineer);
+        var id = await CreateAssetAsync("39-DOC-5");
+        await CompleteAsync(engineer, id, 2, 3);
+        Assert.Equal("2:Pending 3:Pending", await DocumentationAsync(id));
+
+        // A photo of gate 2: shown there, and the documentation is still pending.
+        var photo = await UploadAsync(engineer, Pdf("photo"), "photo.pdf", new { assetId = id, gate = (int?)2, signedItr = false });
+        Assert.False(photo.GetProperty("links")[0].GetProperty("signedItr").GetBoolean());
+        Assert.Equal("2:Pending 3:Pending", await DocumentationAsync(id));
+
+        // It was the signed ITR of gates 2 and 3 after all, and then it was not.
+        var docId = photo.GetProperty("id").GetString()!;
+        var asItr = await SetTypeAsync(engineer, docId, id, new { signedItr = true, gates = new[] { 2, 3 } });
+        Assert.Equal(["2 True", "3 True"], Links(asItr));
+        Assert.Equal("2:Received 3:Received", await DocumentationAsync(id));
+        var back = await SetTypeAsync(engineer, docId, id, new { signedItr = false });
+        Assert.Equal(["2 False", "3 False"], Links(back));
+        Assert.Equal("2:Pending 3:Pending", await DocumentationAsync(id));
+
+        // A general document needs gates to become the signed ITR; the same file cannot be both.
+        var general = await UploadAsync(engineer, Pdf("general"), "general.pdf", new { assetId = id, gate = (int?)null, signedItr = false });
+        var noGates = await engineer.PutAsJsonAsync($"/api/documents/{general.GetProperty("id").GetString()}/assets/{id}/type", new { signedItr = true });
+        Assert.Equal(HttpStatusCode.BadRequest, noGates.StatusCode);
+        var both = await engineer.PostAsync("/api/documents", Upload(Pdf("both"), "both.pdf", new object[] { new { assetId = id, gate = 2, signedItr = true }, new { assetId = id, gate = 3, signedItr = false } }));
+        Assert.Equal(HttpStatusCode.BadRequest, both.StatusCode);
+        var itrWithoutGate = await engineer.PostAsync("/api/documents", Upload(Pdf("no gate"), "nogate.pdf", new[] { new { assetId = id, gate = (int?)null, signedItr = true } }));
+        Assert.Equal(HttpStatusCode.BadRequest, itrWithoutGate.StatusCode);
+    }
+
+    [Fact]
+    public async Task Removing_the_only_signed_itr_returns_the_gate_to_pending_but_not_while_another_one_covers_it()
+    {
+        var engineer = await ClientWithRoleAsync("doc.engineer6@enermech.com", RoleNames.Engineer);
+        var id = await CreateAssetAsync("39-DOC-6");
+        await CompleteAsync(engineer, id, 1);
+        var first = await UploadAsync(engineer, Pdf("first"), "first.pdf", new { assetId = id, gate = (int?)1, signedItr = true });
+        var second = await UploadAsync(engineer, Pdf("second"), "second.pdf", new { assetId = id, gate = (int?)1, signedItr = true });
+        // Gate 4 is not completed: without its ITR it does not ask for one.
+        var early = await UploadAsync(engineer, Pdf("early"), "early.pdf", new { assetId = id, gate = (int?)4, signedItr = true });
+        Assert.Equal("1:Received 4:Received", await DocumentationAsync(id));
+
+        await UnlinkAsync(engineer, first);
+        Assert.Equal("1:Received 4:Received", await DocumentationAsync(id));
+        await UnlinkAsync(engineer, second);
+        await UnlinkAsync(engineer, early);
+        Assert.Equal("1:Pending", await DocumentationAsync(id));
+        Assert.Null(await app.WithDbAsync(db => db.GateDocuments.Where(d => d.AssetId == Guid.Parse(id)).Select(d => d.Reference).SingleAsync()));
+
+        // Deleting it everywhere is the same; Not Applicable by hand stays.
+        var third = await UploadAsync(engineer, Pdf("third"), "third.pdf", new { assetId = id, gate = (int?)1, signedItr = true });
+        (await engineer.PutAsJsonAsync($"/api/assets/{id}/gates/1/documentation", new { status = "NotApplicable", receivedOn = (string?)null, reference = (string?)null, note = (string?)null })).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.NoContent, (await app.ClientFor(TestApp.AdminEmail).DeleteAsync($"/api/documents/{third.GetProperty("id").GetString()}")).StatusCode);
+        Assert.Equal("1:NotApplicable", await DocumentationAsync(id));
+    }
+
+    [Fact]
+    public async Task The_signed_itr_of_an_instrument_covers_its_eight_steps_and_comes_off_all_of_them()
+    {
+        var engineer = await ClientWithRoleAsync("doc.engineer7@enermech.com", RoleNames.Engineer);
+        var id = await CreateAssetAsync("39-DOC-PT-7", "ElectricalInstrument", "Instrumentation");
+        await CompleteAsync(engineer, id, 1, 2, 3, 4, 5, 6, 7, 8);
+        const string Received = "1:Received 2:Received 3:Received 4:Received 5:Received 6:Received 7:Received 8:Received";
+        var pending = Received.Replace("Received", "Pending");
+        Assert.Equal(pending, await DocumentationAsync(id));
+
+        // Whatever step it is uploaded from.
+        var itr = await UploadAsync(engineer, Pdf("Y3"), "Y3.pdf", new { assetId = id, gate = (int?)5, signedItr = true });
+        Assert.Equal(8, itr.GetProperty("links").GetArrayLength());
+        Assert.Equal(Received, await DocumentationAsync(id));
+        var history = await app.ClientFor(TestApp.AdminEmail).GetFromJsonAsync<JsonElement>($"/api/assets/{id}/history");
+        Assert.Single(history.EnumerateArray(), h => h.GetProperty("label").GetString() == "Signed ITR");
+
+        // Changed to additional: one general document. And back.
+        var docId = itr.GetProperty("id").GetString()!;
+        Assert.Equal([" False"], Links(await SetTypeAsync(engineer, docId, id, new { signedItr = false })));
+        Assert.Equal(pending, await DocumentationAsync(id));
+        var again = await SetTypeAsync(engineer, docId, id, new { signedItr = true });
+        Assert.Equal(8, again.GetProperty("links").GetArrayLength());
+        Assert.Equal(Received, await DocumentationAsync(id));
+
+        await UnlinkAsync(engineer, again);
+        Assert.Equal(pending, await DocumentationAsync(id));
+        Assert.Empty((await engineer.GetFromJsonAsync<JsonElement>($"/api/assets/{id}/documents")).EnumerateArray());
+    }
+
+    private static List<string> Links(JsonElement doc) => doc.GetProperty("links").EnumerateArray()
+        .Select(l => $"{(l.GetProperty("gate").ValueKind == JsonValueKind.Null ? "" : l.GetProperty("gate").GetInt32())} {l.GetProperty("signedItr").GetBoolean()}").Order().ToList();
+
+    private static async Task<JsonElement> UploadAsync(HttpClient client, byte[] content, string name, object link)
+    {
+        var response = await client.PostAsync("/api/documents", Upload(content, name, new[] { link }));
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+        return await response.Content.ReadFromJsonAsync<JsonElement>();
+    }
+
+    private static async Task<JsonElement> SetTypeAsync(HttpClient client, string docId, string assetId, object body)
+    {
+        var response = await client.PutAsJsonAsync($"/api/documents/{docId}/assets/{assetId}/type", body);
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+        return await response.Content.ReadFromJsonAsync<JsonElement>();
+    }
+
+    private static async Task UnlinkAsync(HttpClient client, JsonElement doc) =>
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/documents/{doc.GetProperty("id").GetString()}/links/{doc.GetProperty("links")[0].GetProperty("linkId").GetInt64()}")).StatusCode);
+
+    private static async Task CompleteAsync(HttpClient client, string id, params int[] gates)
+    {
+        var response = await client.PatchAsJsonAsync($"/api/assets/{id}", new { changes = gates.Select(g => new { field = $"G{g}Status", from = (string?)null, to = "Completed" }) });
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+    }
+
+    private Task<string> DocumentationAsync(string id) => app.WithDbAsync(async db =>
+        string.Join(" ", (await db.GateDocuments.AsNoTracking().Where(d => d.AssetId == Guid.Parse(id)).OrderBy(d => d.Gate).ToListAsync()).Select(d => $"{d.Gate}:{d.Status}")));
 
     [Fact]
     public async Task Only_pdf_and_photos_are_accepted()

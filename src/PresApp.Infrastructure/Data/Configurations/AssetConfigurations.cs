@@ -86,7 +86,7 @@ internal sealed class AssetPreservationConfiguration : IEntityTypeConfiguration<
 
         b.Property(x => x.PreservedBy).HasMaxLength(256);
         b.HasIndex(x => x.CurrentGate);
-        for (var g = 1; g <= GateSteps.Max; g++) b.HasIndex($"G{g}Status");
+        for (var g = 1; g <= GateSteps.Count; g++) b.HasIndex($"G{g}Status");
     }
 }
 

@@ -37,8 +37,8 @@ export function AssetPage() {
   const session = useSession();
   const asset = useAsset(id);
   // The E7 electrical test: E&I items (where it is activated per motor) and any asset that already requires it.
-  // Not the instruments with Form Y3: their step 7 is about control valves.
-  const electrical = (asset.data?.type === "ElectricalInstrument" && !isInstrumentationItr(asset.data.steps)) || !!asset.data?.electricalTest?.required;
+  // Not the instruments: their step 7 is about alarm and trip set points.
+  const electrical = (asset.data?.type === "ElectricalInstrument" && !isInstrumentationItr(asset.data.discipline.name)) || !!asset.data?.electricalTest?.required;
   const visibleTabs = tabs
     .filter((t) => !("permission" in t) || session.can(t.permission))
     .filter((t) => t.key !== "electrical" || electrical)

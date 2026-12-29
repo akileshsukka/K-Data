@@ -6,7 +6,7 @@ public sealed record UnitRef(int Id, string Name, int Number, string Plant);
 /// <summary>One row of a register table (light: only what the table shows and filters on).
 /// DocumentsPending / DocumentsDone: gate documents still pending / received or not applicable.
 /// E7Tested (E&amp;I register only): the item has a complete E7 IR / winding test sheet; null on the other registers.
-/// Gates: one status per gate the asset has, 8 or the 10 steps of the instruments with Form Y3 (GateSteps).
+/// Gates: one status per gate, always 8 (GateSteps).
 /// GateDocuments: documentation of each of those gates (Pending, Received, NotApplicable; null = no documentation row for that gate).</summary>
 public sealed record RegisterRow(
     Guid Id, string Code, string? Tag, string? Description, string Discipline, string? Priority,
@@ -32,7 +32,7 @@ public sealed record AssetProfile(
     IReadOnlyList<GateDocDto> GateDocuments, IReadOnlyList<GroupRefDto> Groups,
     DateTime? PreservedAtUtc, string? PreservedBy, string UpdatedBy, DateTime UpdatedAtUtc,
     AssetCategoryDto? DashboardCategory = null, LineNumberCheck? LineNumberCheck = null, ElectricalTestDto? ElectricalTest = null,
-    string? ClientTag = null, int Steps = Domain.Assets.GateSteps.Standard);
+    string? ClientTag = null, int Steps = Domain.Assets.GateSteps.Count);
 
 /// <summary>
 /// E7 electrical test of an asset: values by measure key, calculated DAR / PI ratios by block key, required values still missing.

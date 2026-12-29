@@ -33,7 +33,6 @@ public sealed class AssetEditor(PresAppDbContext db, AssetQueries queries, Audit
     {
         if (request.Changes is not { Count: > 0 }) throw ApiProblem.Invalid("No changes were sent.");
         var asset = await queries.LoadAsync(id, tracking: true, ct);
-        var steps = GateSteps.Of(asset);
         var options = await ActiveOptionsAsync(ct);
 
         var conflicts = new List<FieldConflict>();
@@ -48,8 +47,6 @@ public sealed class AssetEditor(PresAppDbContext db, AssetQueries queries, Audit
             if (!user.HasPermission(field.Permission)) throw ApiProblem.Forbidden($"Your role cannot edit {field.Label}.");
             if (!asset.IsActive && !user.HasPermission(Permissions.AssetsManage))
                 throw ApiProblem.Forbidden("The asset is inactive. Only an administrator can edit it.");
-
-            if (GateSteps.Refusal(field.Gate, steps) is { } noGate) { errors[field.Key] = [noGate]; continue; }
 
             var current = FieldValues.Read(field, asset);
             if (!FieldValues.Same(field, current, change.From))
@@ -91,12 +88,12 @@ public sealed class AssetEditor(PresAppDbContext db, AssetQueries queries, Audit
                 keepService: changed.Any(f => f.Key == nameof(PipelineDetail.Service)));
         }
 
-        var outcome = PreservationRules.Apply(asset.Preservation!, steps,
+        var outcome = PreservationRules.Apply(asset.Preservation!,
             gateStatusChanged: changed.Any(PreservationFields.IsGateStatus),
             fieldActionHappened: changed.Any(f => PreservationRules.IsFieldAction(f.Key)),
             SiteClock.Today(clock),
             availabilityChanged: changed.Any(IsAvailability), availabilityBefore, n2Blanket: asset.Type != AssetType.ElectricalInstrument);
-        EnsureDocumentRows(asset, steps);
+        EnsureDocumentRows(asset);
 
         await db.SaveChangesAsync(ct);
         return new PatchResponse(await queries.ProfileAsync(id, ct), ToProposals(outcome));
@@ -177,7 +174,7 @@ public sealed class AssetEditor(PresAppDbContext db, AssetQueries queries, Audit
         if (reference?.Length > 255 || note?.Length > 1000) throw ApiProblem.Invalid("Reference allows 255 characters and note 1,000.");
 
         var asset = await queries.LoadAsync(id, tracking: true, ct);
-        if (GateSteps.Refusal(gate, GateSteps.Of(asset)) is { } noGate) throw ApiProblem.Invalid(noGate);
+        if (GateSteps.Refusal(gate) is { } noGate) throw ApiProblem.Invalid(noGate);
         var doc = asset.GateDocuments.FirstOrDefault(d => d.Gate == gate);
         if (doc is null)
         {
@@ -506,12 +503,6 @@ public sealed class AssetEditor(PresAppDbContext db, AssetQueries queries, Audit
                 rows.Add(new BulkRow(asset.Id, asset.Code, asset.Tag, null, newText, "Skipped", "Only for pipelines"));
                 continue;
             }
-            var steps = GateSteps.Of(asset);
-            if (GateSteps.Refusal(field?.Gate, steps) is { } noGate)
-            {
-                rows.Add(new BulkRow(asset.Id, asset.Code, asset.Tag, null, newText, "Skipped", noGate));
-                continue;
-            }
             if (!isPreserved && prepared.TryGetValue(asset.Type, out var forType))
             {
                 if (forType.Error is not null)
@@ -542,9 +533,9 @@ public sealed class AssetEditor(PresAppDbContext db, AssetQueries queries, Audit
                 FieldValues.Write(field!, asset, newValue);
                 // Bulk edit sets automatic milestones and the Asset Availability rule, but never proposes
                 // the highest completed gate (as in the Power App).
-                PreservationRules.Apply(asset.Preservation, steps, PreservationFields.IsGateStatus(field!), PreservationRules.IsFieldAction(field!.Key), today,
+                PreservationRules.Apply(asset.Preservation, PreservationFields.IsGateStatus(field!), PreservationRules.IsFieldAction(field!.Key), today,
                     availabilityChanged: IsAvailability(field!), availabilityBefore, n2Blanket: asset.Type != AssetType.ElectricalInstrument);
-                EnsureDocumentRows(asset, steps);
+                EnsureDocumentRows(asset);
             }
         }
 
@@ -561,8 +552,8 @@ public sealed class AssetEditor(PresAppDbContext db, AssetQueries queries, Audit
     /// <summary>
     /// Bulk change of the discipline (24-nov: the instrument lists arrived as "E&amp;I" and belong to Instrumentation, which the
     /// E&amp;I dashboard counts apart). Only to a discipline of the asset's own register (an E&amp;I item never becomes equipment);
-    /// the Equipment ID, gates, documents and Record No. stay as they are. An instrument of Form Y3 (10 steps) with steps 9 or 10
-    /// filled is skipped: the other disciplines have no place for them. Audited like any change.
+    /// the Equipment ID, gates, documents and Record No. stay as they are; only when the signed
+    /// document is asked for follows the new discipline. Audited like any change.
     /// </summary>
     private async Task<BulkResult> BulkDisciplineAsync(BulkRequest request, bool apply, ClaimsPrincipal user, CancellationToken ct)
     {
@@ -584,19 +575,13 @@ public sealed class AssetEditor(PresAppDbContext db, AssetQueries queries, Audit
                 : asset.Type != discipline.AssetType ? $"{discipline.Name} is not a discipline of this register"
                 : null;
             if (skip is not null) { rows.Add(new BulkRow(asset.Id, asset.Code, asset.Tag, current, discipline.Name, "Skipped", skip)); continue; }
-            var (stepsNow, stepsThen) = (GateSteps.Of(asset), GateSteps.For(discipline.Name, asset.Unit.HasInstrumentationItr));
-            if (asset.DisciplineId != discipline.Id && UsesGatesAfter(asset, stepsThen))
-            {
-                rows.Add(new BulkRow(asset.Id, asset.Code, asset.Tag, current, discipline.Name, "Skipped", $"It has steps after {stepsThen} filled, and {discipline.Name} has {stepsThen}: clear them first"));
-                continue;
-            }
             if (asset.DisciplineId == discipline.Id) { rows.Add(new BulkRow(asset.Id, asset.Code, asset.Tag, current, discipline.Name, "No change", null)); continue; }
 
             rows.Add(new BulkRow(asset.Id, asset.Code, asset.Tag, current, discipline.Name, "Change", null));
             if (!apply) continue;
             asset.DisciplineId = discipline.Id;
-            // When the signed document is asked for depends on the steps of the asset.
-            if (stepsNow != stepsThen && asset.Preservation is not null) EnsureDocumentRows(asset, stepsThen);
+            // When the signed document is asked for depends on the form of the discipline.
+            if (GateSteps.IsInstrumentationItr(current) != GateSteps.IsInstrumentationItr(discipline.Name) && asset.Preservation is not null) EnsureDocumentRows(asset, discipline.Name);
         }
         foreach (var missing in ids.Except(assets.Select(a => a.Id)))
             rows.Add(new BulkRow(missing, "?", null, null, discipline.Name, "Skipped", "Asset not found"));
@@ -605,13 +590,6 @@ public sealed class AssetEditor(PresAppDbContext db, AssetQueries queries, Audit
         return new BulkResult(rows.Count(r => r.Outcome == "Change"), rows.Count(r => r.Outcome == "No change"),
             rows.Count(r => r.Outcome == "Skipped"), rows);
     }
-
-    /// <summary>Something is kept in a gate after <paramref name="steps"/>: a status, a comment, its documentation or Current Gate.</summary>
-    private static bool UsesGatesAfter(Asset asset, int steps) =>
-        asset.GateDocuments.Any(d => d.Gate > steps)
-        || asset.Preservation is { } p
-        && ((p.CurrentGate != CurrentGate.RemovedFromSite && (int)p.CurrentGate > steps)
-            || Enumerable.Range(steps + 1, GateSteps.Max - steps).Any(g => !string.IsNullOrWhiteSpace(p.GetGateStatus(g)) || !string.IsNullOrWhiteSpace(p.GetGateComments(g))));
 
     /// <summary>
     /// Bulk assignment of the dashboard category (Hold / N/A). The value is the category id, or empty to clear it.
@@ -750,7 +728,7 @@ public sealed class AssetEditor(PresAppDbContext db, AssetQueries queries, Audit
         }
         if (p.LastReadingAtUtc is null || measuredAt > p.LastReadingAtUtc) p.LastReadingAtUtc = measuredAt;
 
-        var outcome = PreservationRules.Apply(p, GateSteps.Of(asset), gateStatusChanged: false, fieldActionHappened: true, SiteClock.DateOf(measuredAt));
+        var outcome = PreservationRules.Apply(p, gateStatusChanged: false, fieldActionHappened: true, SiteClock.DateOf(measuredAt));
         await db.SaveChangesAsync(ct);
         return new AddReadingsResponse(values.Count, ToProposals(outcome), await queries.ProfileAsync(id, ct));
     }
@@ -784,12 +762,14 @@ public sealed class AssetEditor(PresAppDbContext db, AssetQueries queries, Audit
     /// Documentation follows the gates: every Completed gate gets a documentation row (Pending until the paperwork arrives),
     /// and a gate taken back from Completed (Ongoing, Hold, empty…) stops asking for it: its Pending row goes. A Received or
     /// N/A row stays (the paperwork exists or was waived); documents are linked by asset and gate, not to the row.
-    /// An instrument of Form Y3 is signed once for all its steps, so it asks for the document only when every step is closed.
+    /// An instrument is signed once for all its steps (Form Y3), so it asks for the document only when every step is closed.
     /// </summary>
-    internal static void EnsureDocumentRows(Asset asset, int steps)
+    /// <param name="discipline">Name of its discipline when the one loaded is not the current one (or none is).</param>
+    internal static void EnsureDocumentRows(Asset asset, string? discipline = null)
     {
-        var asks = !GateSteps.IsInstrumentationItr(steps) || PreservationRules.AllGatesClosed(asset.Preservation!, steps);
-        for (var g = 1; g <= steps; g++)
+        var itr = discipline is null ? GateSteps.IsInstrumentationItr(asset) : GateSteps.IsInstrumentationItr(discipline);
+        var asks = !itr || PreservationRules.AllGatesClosed(asset.Preservation!);
+        for (var g = 1; g <= GateSteps.Count; g++)
         {
             var completed = asks && AssetPreservation.IsCompleted(asset.Preservation!.GetGateStatus(g));
             var row = asset.GateDocuments.FirstOrDefault(d => d.Gate == g);

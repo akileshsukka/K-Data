@@ -106,9 +106,15 @@ Admin → Lists: values of the dropdowns. Add, reorder, deactivate; never rename
 - Client lists (onboarding upload) load a custom field when a column header matches the field name.
 - A field with values cannot change its kind; fields and options are deactivated, never deleted.
 
-## Signed documents
+## Documents
 
-Each gate of each asset can hold signed documents (PDF or photos: JPG, PNG, HEIC, WebP; up to 25 MB). Upload them from the Gates tab or the Documents tab of the asset. Uploading to a gate marks its documentation as Received; the status can still be changed by hand. One file can cover several gates and several assets, and the same file is never stored twice.
+Assets hold documents (PDF or photos: JPG, PNG, HEIC, WebP; up to 25 MB), uploaded from the Gates tab or the Documents tab. The upload asks what the file is, with nothing chosen beforehand:
+
+- **Signed ITR**: the signed form. The documentation of the gates it covers becomes Received (the status can still be changed by hand). The ITR of an instrument covers its 8 steps at once.
+- **Additional document**: a photo, a certificate, a data sheet… of the asset or of some gates. It never changes the documentation, and the documentation list does not count it.
+- **Change type** corrects it later. A gate that loses its only signed ITR (removed, deleted or changed to additional) goes back to Pending. Files that were in a gate before this distinction (Dec 2026) count as signed ITR.
+
+One file can cover several gates and several assets, and the same file is never stored twice.
 
 - The files are on the server disk in `C:\PresApp\documents` (setting `Documents:Root`), named by their id; the database (`Document`, `DocumentLink`) only describes them. Never put this folder inside `C:\PresApp\app`.
 - Removed documents are moved to `_deleted\` in that folder, never erased.
@@ -122,7 +128,8 @@ Printable section acceptance gate forms, one page per selected asset: select row
 - Each row starts from what was saved for the asset; System / circuit / section is the tag (line number for lines), Work pack / P&ID rev. the P&ID number of a line. Record No. and date can be set for all rows at once or row by row. Dates print as 25/11/2026; an empty field prints the blank line of the form.
 - Generating saves the values with the assets (roles with `assets.edit`; they show in the asset history). Downloading needs `excel.export`.
 - **Electrical form** (as the client signed it): title `Form ELECTRICAL GATE | Source: … Rev 01`; Equipment Tag Number (the tag) and Date; Tag Description (always the asset's description, blank line when it has none) and Documents number (the unit's, from Admin → Gate forms; blank line when the unit has none, after a warning). Only the electrical form has a documents number. The Record No. is still given and saved (documentation list, Admin counters) but not printed on this form; the dialog shows it as "Record No. (not printed)". The dialog's labels follow the fields of the template in use, so an uploaded template keeps working.
-- **Admin → Gate forms**: source document of each unit (mechanical and electrical; the electrical form left empty prints the mechanical source, the same source document), documents number of the electrical form (each unit its own, no fallback), and the Word template of each plant and form. A unit without a source prints its forms with the source empty after a warning.
+- **Instrumentation ITR** (Form Y3, 8 items, the client form of 26-Dec-2026): the instruments of every unit; select them in the E&I Register and click **Instrumentation ITR**. Unit, source, Record No. (`ITR-031-INST-001`), date and tag are filled per unit and asset. One signed document covers the 8 steps, so it is asked for when all are closed.
+- **Admin → Gate forms**: source document of each unit (mechanical and electrical; the electrical form left empty prints the mechanical source, the same source document), documents number of the electrical form (each unit its own, no fallback), source of the instrumentation ITR (left empty: the mechanical one), and the Word template of each plant and form. A unit without a source prints its forms with the source empty after a warning.
 - Templates are the client forms with markers: `{{UNIT}}`, `{{SOURCE}}`, `{{DOCUMENTS_NO}}` (the only ones allowed in headers/footers; `{{DOCUMENTS_NO}}` only in electrical templates, refused in mechanical ones), `{{RECORD_NO}}`, `{{DATE}}`, `{{SECTION}}` (required), `{{WORKPACK}}`, `{{DESCRIPTION}}` (tag description). The Unit ID field (`{{UNIT_ID}}`) was removed in Nov 2026: no form printed it. An upload is checked and kept as a version; download its sample, then activate it. Without an active version the built-in template is used (`src/PresApp.Api/GateForms/Resources`: work pack layout for the mechanical form of every plant, electrical form for all).
 
 ## Split equipment (grouped client tags)
@@ -150,7 +157,10 @@ The instrument lists are far larger than the electrical ones (Unit 541: 2,220 in
 - **Parts**: *Instrumentation* = items of the Instrumentation discipline; *Electrical* = every other E&I item (Electrical, and the mixed E&I items, which keep their own row in the discipline table). The Unit overview E&I tab has an **Electrical | Instrumentation | Combined** switch (Electrical by default, `?part=`); figures, bars, categories and the register links follow it. The PDF takes the part on screen. The client Excel E&I Dashboard always counts every item.
 - **Weighted %**: each part has its own preserved % (preserved ÷ (tags − not applicable)); the weighted E&I % = electrical % × its weight + instrumentation % × the rest (60 / 40 by default; a part without applicable tags is left out). Weight per unit, changed by `assets.manage` on the E&I tab (setting `EI.ElectricalWeight.{unit}`).
 - **Daily report**: electrical only until the unit's switch *Instrumentation in the daily report* is turned on (setting `EI.ReportInstrumentation.{unit}`); then an Instrumentation row is added and its tags count in the unit % by tag.
-- **Moving items to Instrumentation**: the instrument lists came with Discipline = E&I. Bulk edit → *Discipline* (permission `assets.manage`, at most 2,000 assets per run) changes it within the same register; the Equipment ID, gates, documents and Record No. stay as they are. Instruments use the same E1–E8 steps, with N/A on the steps that do not apply.
+- **Moving items to Instrumentation**: the instrument lists came with Discipline = E&I. Bulk edit → *Discipline* (permission `assets.manage`, at most 2,000 assets per run) changes it within the same register; the Equipment ID, gates, documents and Record No. stay as they are.
+- **Steps of the instruments** (every unit, Dec 2026): E1–E8 are the 8 items of Form Y3 (Visual Inspection, Corrosion & Damage Check, Wiring, Glands & IP Rating, Impulse Line Tubing, Power Up & DCS Signal, Control & ESD Valves, Alarm & Trip Set Points, Functional Test & Covering; `GateSteps`). The electrical items keep their own E1–E8. An instrument is preserved with its 8 steps closed; an electrical item with E1–E7. They are stored in the same G1–G8 fields and go to Simpro as such.
+- **From 10 steps to 8** (migration `Phase29InstrumentationEightSteps`): units 31, 32, 41 and 42 had a Form Y3 of 10. The 10 closed → the 8 closed; otherwise old 1, 2, 6, 7, 8, 9 → 1, 2, 4, 6, 7, 8. Every change is in the asset history (not counted as work of that day) and the old G9/G10 columns keep their values. Run `deploy/sql/05-instrumentation-steps-check.sql` before and after deploying. Excel files downloaded before cannot change the steps of the instruments: download new ones. In a template that still has E9/E10, those columns say N/A.
+
 
 ## Daily report (preservation part)
 

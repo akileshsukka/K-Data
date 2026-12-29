@@ -77,7 +77,7 @@ public sealed partial class AssetSplit(PresAppDbContext db, AssetQueries queries
         return new SplitPreview(
             asset.Id, asset.Code, asset.Tag, asset.ClientTag, asset.Description, asset.Unit.Name, asset.Type.ToString(), asset.SimproFlangeId is not null,
             FieldValues.CurrentGateText(p.CurrentGate), SuggestTags(asset.Tag),
-            Enumerable.Range(1, GateSteps.Of(asset)).Select(g => new SplitGateDto(g, p.GetGateStatus(g), p.GetGateComments(g))).ToList(),
+            Enumerable.Range(1, GateSteps.Count).Select(g => new SplitGateDto(g, p.GetGateStatus(g), p.GetGateComments(g))).ToList(),
             AssetEditor.OptionsFor(statusField, options, asset.Type),
             readings.Select(r => new SplitReadingDto(r.Id, r.MeasurementType.Label, r.Value, r.MeasurementType.UnitOfMeasure, r.MeasuredAtUtc, r.RecordedBy, r.Note)).ToList(),
             documents, asset.GateDocuments.Count, asset.FieldValues.Count, asset.GroupMemberships.Count, asset.ElectricalTest?.Required == true,
@@ -116,7 +116,7 @@ public sealed partial class AssetSplit(PresAppDbContext db, AssetQueries queries
 
         // Gates: every part sends all its gates; values are checked as on the asset page.
         var options = await AssetEditor.LoadActiveOptionsAsync(db, ct);
-        var steps = GateSteps.Of(asset);
+        const int steps = GateSteps.Count;
         var gates = new List<(string? Status, string? Comments)[]>();
         foreach (var (part, i) in parts.Select((x, i) => (x, i)))
         {
@@ -176,7 +176,7 @@ public sealed partial class AssetSplit(PresAppDbContext db, AssetQueries queries
         var form = await db.GateFormEntries.AsNoTracking().FirstOrDefaultAsync(f => f.AssetId == id, ct);
         foreach (var b in assets.Skip(1))
         {
-            foreach (var l in links) db.DocumentLinks.Add(new DocumentLink { DocumentId = l.DocumentId, AssetId = b.Id, Gate = l.Gate, LinkedAtUtc = now, LinkedBy = user });
+            foreach (var l in links) db.DocumentLinks.Add(new DocumentLink { DocumentId = l.DocumentId, AssetId = b.Id, Gate = l.Gate, IsSignedItr = l.IsSignedItr, LinkedAtUtc = now, LinkedBy = user });
             if (form is not null)
                 db.GateFormEntries.Add(new GateFormEntry { AssetId = b.Id, RecordNo = null, Date = form.Date, Section = form.Section, WorkPack = form.WorkPack });
         }
@@ -195,9 +195,9 @@ public sealed partial class AssetSplit(PresAppDbContext db, AssetQueries queries
                 pp.SetGateComments(g, comments);
             }
             if (!changed) continue;
-            var outcome = PreservationRules.Apply(pp, steps, gateStatusChanged: true, fieldActionHappened: false, today, n2Blanket: a.Type != AssetType.ElectricalInstrument);
+            var outcome = PreservationRules.Apply(pp, gateStatusChanged: true, fieldActionHappened: false, today, n2Blanket: a.Type != AssetType.ElectricalInstrument);
             if (outcome.ProposedCurrentGate is { } next) pp.CurrentGate = next;
-            AssetEditor.EnsureDocumentRows(a, steps);
+            AssetEditor.EnsureDocumentRows(a);
         }
 
         // Readings: moved to their part, or copied to every other part (marked as copied). Never edited otherwise.
