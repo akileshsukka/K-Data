@@ -32,7 +32,7 @@ public static class DocumentEndpoints
             return TypedResults.PhysicalFile(path, contentType, enableRangeProcessing: true);
         });
 
-        // Multipart: "file", optional "note" and "links" = JSON [{ "assetId": "…", "gate": 1 }, …] (gate null = general).
+        // Multipart: "file", optional "note" and "links" = JSON [{ "assetId": "…", "gate": 1, "signedItr": true }, …] (gate null = general).
         app.MapPost("/api/documents", async ([FromForm] IFormFile file, [FromForm] string links, [FromForm] string? note,
                 ClaimsPrincipal user, DocumentService s, CancellationToken ct) =>
             {
@@ -47,6 +47,10 @@ public static class DocumentEndpoints
 
         app.MapPost("/api/documents/{id:guid}/links", (Guid id, AddLinksRequest request, ClaimsPrincipal user, DocumentService s, CancellationToken ct) =>
             s.LinkAsync(id, request, user, ct)).RequirePermission(Permissions.DocumentsUpload);
+
+        // Signed ITR ↔ additional document, for one asset.
+        app.MapPut("/api/documents/{id:guid}/assets/{assetId:guid}/type", (Guid id, Guid assetId, SetDocumentTypeRequest request, ClaimsPrincipal user, DocumentService s, CancellationToken ct) =>
+            s.SetTypeAsync(id, assetId, request, user, ct)).RequirePermission(Permissions.DocumentsUpload);
 
         app.MapDelete("/api/documents/{id:guid}/links/{linkId:long}", async (Guid id, long linkId, DocumentService s, CancellationToken ct) =>
         {

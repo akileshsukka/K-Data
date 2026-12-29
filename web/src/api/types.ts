@@ -305,16 +305,18 @@ export interface GateDoc {
   updatedAtUtc: string;
 }
 
-/** Where a signed document applies: one asset and gate (null = the asset in general). */
+/** Where a document applies: one asset and gate (null = the asset in general). */
 export interface DocumentLink {
   linkId: number;
   assetId: string;
   assetCode: string;
   assetTag: string | null;
   gate: number | null;
+  /** The signed ITR of the gate (its documentation is Received); false = an additional document. */
+  signedItr: boolean;
 }
 
-/** A signed document (PDF or photo). The file is on the server; open it with /api/documents/{id}/file. */
+/** A document (PDF or photo): signed ITR or additional. The file is on the server; open it with /api/documents/{id}/file. */
 export interface StoredDocument {
   id: string;
   fileName: string;
@@ -348,7 +350,7 @@ export interface AssetProfile {
   electricalTest?: ElectricalTest | null;
   /** The client's tag when this asset is one part of a split item (e.g. P-101A/B). */
   clientTag?: string | null;
-  /** How many gates it has: 8, or 10 for the instruments with Form Y3. */
+  /** How many gates it has (8). */
   steps: number;
 }
 
@@ -885,7 +887,7 @@ export interface PipingTemplateInfo {
   notes: string[];
 }
 
-/** Printable form: gate G1–G8 (equipment and lines), gate E1–E8 (electrical motors), the instrumentation ITR (Form Y3, E1–E10) or the Shaft Rotation ITR (Form SR1). */
+/** Printable form: gate G1–G8 (equipment and lines), gate E1–E8 (electrical motors), the instrumentation ITR (Form Y3, E1–E8) or the Shaft Rotation ITR (Form SR1). */
 export type GateFormKind = "Mechanical" | "Electrical" | "ShaftRotation" | "Instrumentation";
 
 /** Field markers a form template can hold (server: GateFormDocument). */
@@ -970,8 +972,6 @@ export interface GateFormUnitSetting {
   instrumentationSource: string | null;
   /** Printed only if the instrumentation template in use has {{DOCUMENTS_NO}}. */
   instrumentationDocumentsNo: string | null;
-  /** The instruments of the unit have the 10 steps of Form Y3. */
-  hasInstrumentationItr: boolean;
 }
 
 export interface GateFormTemplateVersion {

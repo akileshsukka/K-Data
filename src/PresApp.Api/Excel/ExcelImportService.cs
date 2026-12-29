@@ -246,11 +246,12 @@ public sealed partial class ExcelImportService(PresAppDbContext db, AuditContext
                 var current = FieldValues.Read(field, asset);
                 if (!asset.IsActive) { changes.Add(Change(field.Key, ImportOutcome.Rejected, "Inactive equipment: it cannot be edited.", baseValue, excelClean, current)); continue; }
 
-                if (GateSteps.Refusal(field.Gate, GateSteps.Of(asset)) is { } noGate)
+                // Exported while the instruments had 10 steps: its E3–E8 are other steps now.
+                if (field.Gate is not null && baseRow.Values.ContainsKey("G9Status") && GateSteps.IsInstrumentationItr(asset))
                 {
-                    // E9/E10 of an item with 8 steps are exported as N/A: N/A (or emptied) is no change.
-                    if (excelClean is null || ExcelColumns.IsNoGateMark(excel)) continue;
-                    changes.Add(Change(field.Key, ImportOutcome.Invalid, noGate, baseValue, excelClean, current)); continue; }
+                    changes.Add(Change(field.Key, ImportOutcome.Rejected, "This file was downloaded when the instruments had 10 steps; now they have 8 (Form Y3). Download a new file and fill the step there.", baseValue, excelClean, current));
+                    continue;
+                }
                 var error = FieldValues.Prepare(field, asset.Type, excel, options, out var value);
                 if (error is not null) { changes.Add(Change(field.Key, ImportOutcome.Invalid, error, baseValue, excelClean, current)); continue; }
                 var newText = FieldValues.Format(value);
@@ -318,8 +319,7 @@ public sealed partial class ExcelImportService(PresAppDbContext db, AuditContext
             var before = (p.PreservationDate, p.N2BlanketedDate, p.LastFieldActionDate);
             var availabilityChanged = applied.Any(a => a.Field.Key == nameof(AssetPreservation.AssetAvailability));
             var electrical = asset.Type == AssetType.ElectricalInstrument;
-            var steps = GateSteps.Of(asset);
-            var outcome = PreservationRules.Apply(p, steps, gateChanged, gateClosed, today, availabilityChanged, availabilityBefore, n2Blanket: !electrical);
+            var outcome = PreservationRules.Apply(p, gateChanged, gateClosed, today, availabilityChanged, availabilityBefore, n2Blanket: !electrical);
             if (outcome.AvailabilityMove is { } move)
             {
                 changes.Add(Change(CurrentGateField, ImportOutcome.Derived, move.Reason,
@@ -353,7 +353,7 @@ public sealed partial class ExcelImportService(PresAppDbContext db, AuditContext
                 changes.Add(Change(nameof(AssetPreservation.PreservationDate), ImportOutcome.Derived, "All gates are Completed or Not Applicable.", newValue: FieldValues.Format(p.PreservationDate)));
             if (before.N2BlanketedDate is null && p.N2BlanketedDate is not null)
                 changes.Add(Change(nameof(AssetPreservation.N2BlanketedDate), ImportOutcome.Derived, "G4 was completed.", newValue: FieldValues.Format(p.N2BlanketedDate)));
-            AssetEditor.EnsureDocumentRows(asset, steps);
+            AssetEditor.EnsureDocumentRows(asset);
 
             // ---- step 7 of an asset that requires the electrical test: completed without a complete test
             var step = electrical ? "E" : "G";

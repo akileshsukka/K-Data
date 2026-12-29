@@ -26,7 +26,7 @@ function refresh(client: QueryClient) {
 export interface UploadInput {
   file: File;
   note: string | null;
-  links: { assetId: string; gate: number | null }[];
+  links: { assetId: string; gate: number | null; signedItr: boolean }[];
 }
 
 export function useUploadDocument() {
@@ -48,6 +48,16 @@ export function useUnlinkDocument() {
   return useMutation({
     mutationFn: ({ documentId, linkId }: { documentId: string; linkId: number }) =>
       api<void>(`/api/documents/${documentId}/links/${linkId}`, { method: "DELETE" }),
+    onSuccess: () => refresh(client),
+  });
+}
+
+/** Signed ITR ↔ additional document, for one asset. */
+export function useSetDocumentType() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ documentId, assetId, signedItr, gates }: { documentId: string; assetId: string; signedItr: boolean; gates: number[] }) =>
+      api<StoredDocument>(`/api/documents/${documentId}/assets/${assetId}/type`, { method: "PUT", body: { signedItr, gates } }),
     onSuccess: () => refresh(client),
   });
 }

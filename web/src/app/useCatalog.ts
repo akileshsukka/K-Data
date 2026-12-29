@@ -100,7 +100,7 @@ export function useCustomFields(type?: AssetType, all = false) {
 }
 
 
-/** Names of the 10 steps of the instruments with Form Y3 (step 1 first). Asked for only where one is shown. */
+/** Names of the 8 steps of the instruments, Form Y3 (step 1 first). Asked for only where one is shown. */
 export function useInstrumentationSteps(enabled: boolean) {
   return useQuery({ queryKey: ["catalog", "instrumentation-steps"], queryFn: ({ signal }) => api<string[]>("/api/catalog/instrumentation-steps", { signal }), staleTime: Infinity, enabled }).data;
 }

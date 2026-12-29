@@ -51,6 +51,13 @@ public class DocumentLink
     public Asset Asset { get; set; } = null!;
     public int? Gate { get; set; }
 
+    /// <summary>
+    /// The document is the signed ITR of this asset for the gate: its documentation is Received. False = an additional
+    /// document (a photo, a data sheet…), which never changes the documentation. A document is one or the other for the whole
+    /// asset. The ITR of an instrument covers its 8 steps, so it has one link per step.
+    /// </summary>
+    public bool IsSignedItr { get; set; }
+
     public DateTime LinkedAtUtc { get; set; }
     public string LinkedBy { get; set; } = "";
     public DateTime? RemovedAtUtc { get; set; }

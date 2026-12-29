@@ -18,6 +18,8 @@ public enum ColumnRole
     /// <summary>The template row holds a formula (e.g. "Category"): copied to every row.</summary>
     Formula,
     Key,
+    /// <summary>E9-Status and E10-Status of an old template (v7 to v9): no item has those steps. Written N/A, never read.</summary>
+    RemovedStep,
     /// <summary>Template v4: code of the asset's Hold category (Cat1, Cat2…). Read back by the import.</summary>
     HoldCategory,
     /// <summary>Template v4: code of the asset's N/A category. Read back by the import.</summary>
@@ -39,19 +41,12 @@ public static partial class ExcelColumns
 
     /// <summary>
     /// Optional second list of the unit file (template v5): the Electrical &amp; Instrumentation items. Their steps
-    /// E1-E8 (E1-E10 in the units whose instruments follow Form Y3, template v7) are stored in the G1-G10 fields. When a template has this table, the MasterList keeps only the other equipment.
+    /// E1-E8 are stored in the G1-G8 fields. When a template has this table, the MasterList keeps only the other equipment.
     /// </summary>
     public const string EiTable = "EIList";
 
-    /// <summary>
-    /// Written in grey in the E9/E10 cells of the items with 8 steps (Electrical, E&amp;I), so the row does not look
-    /// incomplete. The import reads it (or N/A, NA, Not Applicable) back as empty for those items.
-    /// </summary>
+    /// <summary>Written in grey in the E9/E10 columns of a template not updated yet, so the row does not look incomplete.</summary>
     public const string NoGateMark = "N/A";
-
-    /// <summary>The cell of a gate the asset does not have says it does not apply (or is empty).</summary>
-    public static bool IsNoGateMark(string? text) =>
-        ValueNormalizer.CleanText(text) is { } t && ValueNormalizer.IsNotApplicable(t);
 
     /// <summary>Template v4 named ranges: dashboard rows of the Hold and N/A categories (one row per category).</summary>
     public const string HoldSlotsName = "KD_HoldSlots";
@@ -70,7 +65,7 @@ public static partial class ExcelColumns
         nameof(AssetPreservation.EmWalkdownStatus), nameof(AssetPreservation.PreservedByEu), nameof(AssetPreservation.ActionBy),
         nameof(AssetPreservation.CurrentStatusAdnoc), nameof(AssetPreservation.Response), nameof(AssetPreservation.ReadyForPreservation),
         nameof(Asset.Priority),
-        "G1Status", "G2Status", "G3Status", "G4Status", "G5Status", "G6Status", "G7Status", "G8Status", "G9Status", "G10Status"
+        "G1Status", "G2Status", "G3Status", "G4Status", "G5Status", "G6Status", "G7Status", "G8Status"
     };
 
     public static string Norm(string? header) => NonAlnum().Replace((header ?? "").ToLowerInvariant(), "");
@@ -101,6 +96,7 @@ public static partial class ExcelColumns
                 case "equipdescription" or "description" or "equipmentdescription": role = ColumnRole.Description; break;
                 case "holdcategory" when !onboarding: role = ColumnRole.HoldCategory; break;
                 case "nacategory" when !onboarding: role = ColumnRole.NaCategory; break;
+                case "e9status" or "e10status" or "g9status" or "g10status" when !onboarding: role = ColumnRole.RemovedStep; break;
                 default:
                     role = ColumnRole.Field;
                     if (k is "preservation" or "preservation2")
@@ -164,9 +160,9 @@ public static partial class ExcelColumns
     private static partial Regex NonAlnum();
 
     /// <summary>G1-Status… and, for the E&amp;I list, E1-Status… (same fields).</summary>
-    [GeneratedRegex("^[ge]([1-9]|10)status$")]
+    [GeneratedRegex("^[ge]([1-8])status$")]
     private static partial Regex GateStatusHeader();
 
-    [GeneratedRegex("^[ge]([1-9]|10)comments?$")]
+    [GeneratedRegex("^[ge]([1-8])comments?$")]
     private static partial Regex GateCommentsHeader();
 }

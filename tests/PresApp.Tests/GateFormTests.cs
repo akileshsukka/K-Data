@@ -474,7 +474,7 @@ public sealed class GateFormTests : IClassFixture<TestApp>
     // ------------------------------------------------------------------ shaft rotation ITR
 
     [Fact]
-    public async Task Instrumentation_itr_is_for_the_instruments_with_ten_steps_with_its_own_source_and_record_no()
+    public async Task Instrumentation_itr_is_for_the_instruments_with_its_own_source_and_record_no()
     {
         var unitId = await UnitAsync("Unit 32");
         var instrument = await CreateAsync(unitId, "ElectricalInstrument", "Instrumentation", "32-PT-901");
@@ -524,22 +524,22 @@ public sealed class GateFormTests : IClassFixture<TestApp>
             await SaveAsync(null, null);
         }
 
-        // The signed file counts on its last step, E10; E8 is not the last one of an instrument.
-        foreach (var (id, gate) in new[] { (instrument, 10), (second, 8), (motor, 8) })
+        // The signed ITR of an instrument covers its last step wherever it is uploaded; an additional document does not count.
+        foreach (var (id, gate, signedItr) in new[] { (instrument, (int?)null, true), (second, 8, false), (motor, 8, true) })
         {
             var file = new ByteArrayContent(System.Text.Encoding.ASCII.GetBytes($"%PDF-1.7\n% {id}\n%%EOF\n"));
             file.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
-            var form = new MultipartFormDataContent { { file, "file", "signed.pdf" }, { new StringContent(JsonSerializer.Serialize(new[] { new { assetId = id, gate } })), "links" } };
+            var form = new MultipartFormDataContent { { file, "file", "signed.pdf" }, { new StringContent(JsonSerializer.Serialize(new[] { new { assetId = id, gate, signedItr } })), "links" } };
             Assert.Equal(HttpStatusCode.Created, (await admin.PostAsync("/api/documents", form)).StatusCode);
         }
         var response = await admin.PostAsJsonAsync($"/api/units/{unitId}/gate-forms/documentation", new { type = "ElectricalInstrument", assetIds = new[] { instrument, second, motor } });
         Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
         using var wb = new ClosedXML.Excel.XLWorkbook(new MemoryStream(await response.Content.ReadAsByteArrayAsync()));
-        Assert.Equal(["E8 / E10 signed file uploaded", "Yes", "No", "Yes"], Enumerable.Range(1, 4).Select(r => wb.Worksheet(1).Cell(r, 6).GetString()));
+        Assert.Equal(["E8 signed file uploaded", "Yes", "No", "Yes"], Enumerable.Range(1, 4).Select(r => wb.Worksheet(1).Cell(r, 6).GetString()));
 
-        // Its template is only offered to the plant whose units have the form, and the sample uses one of those units.
+        // Its template is offered to both plants.
         var slots = (await admin.GetFromJsonAsync<JsonElement>("/api/gate-forms/templates")).EnumerateArray().Where(t => t.GetProperty("kind").GetString() == "Instrumentation").ToList();
-        Assert.Equal("31, 32, 41, 42", Assert.Single(slots).GetProperty("units").GetString());
+        Assert.Equal(["31, 32, 39, 41, 42", "541"], slots.Select(t => t.GetProperty("units").GetString()));
         var sample = await ReadAsync(await admin.GetByteArrayAsync($"/api/gate-forms/templates/{slots[0].GetProperty("plantId").GetInt32()}/Instrumentation/sample"));
         Assert.Contains("UNIT 31 ", sample.Header);
 
@@ -549,6 +549,33 @@ public sealed class GateFormTests : IClassFixture<TestApp>
             Assert.True(saved.IsSuccessStatusCode, await saved.Content.ReadAsStringAsync());
             Assert.Equal(instrumentation?.Trim(), (await saved.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("instrumentationSource").GetString());
         }
+    }
+
+    [Theory]
+    [InlineData("Unit 31", "UNIT 31 ", "ITR-031-INST-")]
+    [InlineData("Unit 32", "UNIT 32 ", "ITR-032-INST-")]
+    [InlineData("Unit 39", "UNIT 39 ", "ITR-039-INST-")]
+    [InlineData("Unit 41", "UNIT 41 ", "ITR-041-INST-")]
+    [InlineData("Unit 42", "UNIT 42 ", "ITR-042-INST-")]
+    [InlineData("Unit 541", "UNIT 541 ", "ITR-541-INST-")]
+    public async Task Every_unit_prints_the_instrumentation_itr_of_eight_items_with_its_own_numbers(string unit, string header, string recordNo)
+    {
+        var unitId = await UnitAsync(unit);
+        var tag = unit[5..] + "-LT-950";
+        var id = await CreateAsync(unitId, "ElectricalInstrument", "Instrumentation", tag);
+        var source = (await PrepareAsync(admin, unitId, "Mechanical", id)).GetProperty("source").GetString();
+        var prepared = await PrepareAsync(admin, unitId, "Instrumentation", id);
+        Assert.Equal(source, prepared.GetProperty("source").GetString());
+        Assert.StartsWith(recordNo, prepared.GetProperty("rows")[0].GetProperty("recordNoNext").GetString());
+        // Typed by hand, so the numbering the other tests count on is not used.
+        var doc = await GenerateAsync(admin, unitId, "Instrumentation", new { assetId = id, recordNo = "OWN-" + tag, date = "2026-12-29", section = (string?)null, workPack = (string?)null });
+        var page = Assert.Single(doc.Pages);
+        Assert.Contains(header, doc.Header);
+        Assert.Contains($"Form Y3  |  Source: {source} Rev 01 | Appendix Y", page);
+        Assert.Contains("Record No. OWN-" + tag, page);
+        Assert.Contains("System / circuit / section " + tag, page);
+        Assert.DoesNotContain("LT-401", page);
+        Assert.DoesNotContain("{{", page);
     }
 
     [Fact]

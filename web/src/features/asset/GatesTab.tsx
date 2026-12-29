@@ -17,9 +17,9 @@ import { usePatchAsset, useSetGateDoc } from "./useAsset";
 const docLabel: Record<GateDoc["status"], string> = { Pending: "Pending", Received: "Received", NotApplicable: "Not Applicable" };
 
 /**
- * G1–G8 (E1–E8 for E&I items, the 10 named steps of Form Y3 for the instruments that have it) in one place: each gate's status, its details and comments, and next to it whether its
- * formal documentation arrived. A Completed gate always shows its documentation line, except on Form Y3: one signed
- * document covers all its steps, so it is asked for when all of them are closed (the server adds the lines).
+ * G1–G8 (E1–E8 for E&I items, with the names of Form Y3 for the instruments) in one place: each gate's status, its details and comments, and next to it whether its
+ * formal documentation arrived. A Completed gate always shows its documentation line, except on the instruments (Form Y3): one signed
+ * ITR covers all their steps, so it is asked for when all of them are closed (the server adds the lines).
  */
 export function GatesTab({ asset, fields, options, onProposals }: {
   asset: AssetProfile;
@@ -29,7 +29,7 @@ export function GatesTab({ asset, fields, options, onProposals }: {
 }) {
   const session = useSession();
   const documents = useAssetDocuments(asset.id, session.can(Perm.documentsView));
-  const itr = isInstrumentationItr(asset.steps);
+  const itr = isInstrumentationItr(asset.discipline.name);
   const names = useInstrumentationSteps(itr);
   return (
     <ol className="space-y-3">
@@ -117,7 +117,7 @@ function GateRow({ gate, name, asset, fields, options, onProposals, documents }:
             <GateStatus value={status} />
           )}
         </div>
-        <DocumentCell asset={asset} gate={gate} doc={doc} completed={status === "Completed" && !isInstrumentationItr(asset.steps)} />
+        <DocumentCell asset={asset} gate={gate} doc={doc} completed={status === "Completed" && !isInstrumentationItr(asset.discipline.name)} />
         {canUpload && (
           <Button variant="quiet" onClick={() => setUploading(true)}>Upload document</Button>
         )}
@@ -128,7 +128,7 @@ function GateRow({ gate, name, asset, fields, options, onProposals, documents }:
         )}
       </div>
 
-      {gate === 7 && !isInstrumentationItr(asset.steps) && status === "Completed" && asset.electricalTest?.required && !asset.electricalTest.complete && (
+      {gate === 7 && !isInstrumentationItr(asset.discipline.name) && status === "Completed" && asset.electricalTest?.required && !asset.electricalTest.complete && (
         <p className="border-t border-line bg-ongoing/8 px-4 py-2 text-sm text-ongoing" role="status">
           {step} is Completed but the electrical test is not complete ({asset.electricalTest.missing.length} required value{asset.electricalTest.missing.length === 1 ? "" : "s"} missing). Record it in the {step} test tab.
         </p>
@@ -160,8 +160,8 @@ function GateRow({ gate, name, asset, fields, options, onProposals, documents }:
 
       {gateDocs.length > 0 && (
         <div className="border-t border-line px-4 py-2">
-          <span className="text-sm text-muted">Signed documents</span>
-          <DocumentList docs={gateDocs} assetId={asset.id} gate={gate} step={gatePrefix(asset.type)} />
+          <span className="text-sm text-muted">Documents</span>
+          <DocumentList docs={gateDocs} asset={asset} gate={gate} />
         </div>
       )}
       {canUpload && <UploadDocumentDialog asset={asset} open={uploading} onClose={() => setUploading(false)} initialGates={[gate]} />}

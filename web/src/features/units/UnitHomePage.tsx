@@ -267,13 +267,13 @@ export function KeyFigures({ d, unitId }: { d: Dashboard; unitId?: number }) {
   );
 }
 
-/** When an E&I item counts as preserved. The instruments with Form Y3 (steps E9 and E10) need their 10 steps. */
+/** When an E&I item counts as preserved: the instruments need their 8 steps, the electrical items E1–E7. */
 function preservedDetail(d: Dashboard) {
-  if (!d.activities.some((a) => a.code === "E10")) return "Steps E1–E7 completed (E8 not needed)";
-  return d.part === "instrumentation" ? "The 10 steps of Form Y3 closed" : "Electrical: E1–E7. Instruments: the 10 steps of Form Y3";
+  if (d.part === "electrical") return "Steps E1–E7 completed (E8 not needed)";
+  return d.part === "instrumentation" ? "Steps E1–E8 closed" : "Electrical: E1–E7. Instruments: E1–E8";
 }
 
-/** Discipline-wise status table, one column per activity (Walkdown, G1–G4, E1–E8 or E1–E10). Also used by the PDF export. */
+/** Discipline-wise status table, one column per activity (Walkdown, G1–G4 or E1–E8). Also used by the PDF export. */
 export function DisciplineTable({ rows, activities, className = "" }: { rows: Dashboard["disciplines"]; activities: ActivityRow[]; className?: string }) {
   const headers = ["Discipline", "Total tags", ...activities.map((a) => a.code), "EU preserved", "Overall progress"];
   return (

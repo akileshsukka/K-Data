@@ -209,8 +209,7 @@ public sealed class DatabaseSeeder(PresAppDbContext db, ILogger<DatabaseSeeder> 
             {
                 plant.Units.Add(new Unit
                 {
-                    Name = unitName, Number = number, SimproLocationId = unitId,
-                    HasInstrumentationItr = SeedData.InstrumentationItrUnits.Contains(number)
+                    Name = unitName, Number = number, SimproLocationId = unitId
                 });
             }
         }

@@ -419,16 +419,8 @@ public sealed class OnboardingService(PresAppDbContext db, AuditContext audit, T
             var gateClosed = false;
             var availabilityChanged = false;
             var availabilityBefore = asset.Preservation.AssetAvailability;
-            // A new asset only has its discipline id yet.
-            var steps = GateSteps.For(asset.Discipline?.Name ?? disciplines.FirstOrDefault(d => d.Id == asset.DisciplineId)?.Name, unit.HasInstrumentationItr);
             foreach (var (field, raw) in row.Values)
             {
-                if (GateSteps.Refusal(field.Gate, steps) is { } noGate)
-                {
-                    // A list with E9 and E10 has them empty, or N/A as exported, for the items of 8 steps.
-                    if (ValueNormalizer.CleanText(raw) is not null && !ExcelColumns.IsNoGateMark(raw)) changes.Add(Change(asset, field.Key, ImportOutcome.Invalid, noGate, raw));
-                    continue;
-                }
                 if (field.OnlyFor is { } only && only != asset.Type)
                 {
                     changes.Add(Change(asset, field.Key, ImportOutcome.Invalid, $"{field.Label} is only for lines.", raw));
@@ -509,7 +501,7 @@ public sealed class OnboardingService(PresAppDbContext db, AuditContext audit, T
             }
 
             var p = asset.Preservation;
-            var outcome = PreservationRules.Apply(p, steps, gateChanged, gateClosed, today, availabilityChanged, availabilityBefore,
+            var outcome = PreservationRules.Apply(p, gateChanged, gateClosed, today, availabilityChanged, availabilityBefore,
                 n2Blanket: asset.Type != AssetType.ElectricalInstrument);
             if (outcome.AvailabilityMove is { } move)
             {
@@ -523,7 +515,7 @@ public sealed class OnboardingService(PresAppDbContext db, AuditContext audit, T
                 p.CurrentGate = proposed;
             }
             if (outcome.ProposedLastFieldActionDate is { } lfad) p.LastFieldActionDate = lfad;
-            AssetEditor.EnsureDocumentRows(asset, steps);
+            AssetEditor.EnsureDocumentRows(asset, asset.Discipline?.Name ?? disciplines.First(d => d.Id == asset.DisciplineId).Name);
         }
         return changes;
     }

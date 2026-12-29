@@ -47,7 +47,7 @@ public class AssetPreservation : AuditableEntity, IFieldAudited
     public string? G5PositiveMechIsolation { get; set; }
     public string? G6CleaningMethod { get; set; }
 
-    // Gates (G9 and G10: only instruments of Form Y3, see GateSteps)
+    // Gates. G9 and G10 are not used any more: they keep what the instruments had in the 10-step Form Y3 (see GateSteps)
     public string? G1Status { get; set; }
     public string? G2Status { get; set; }
     public string? G3Status { get; set; }
@@ -93,7 +93,6 @@ public class AssetPreservation : AuditableEntity, IFieldAudited
     {
         1 => G1Status, 2 => G2Status, 3 => G3Status, 4 => G4Status,
         5 => G5Status, 6 => G6Status, 7 => G7Status, 8 => G8Status,
-        9 => G9Status, 10 => G10Status,
         _ => throw new ArgumentOutOfRangeException(nameof(gate))
     };
 
@@ -109,8 +108,6 @@ public class AssetPreservation : AuditableEntity, IFieldAudited
             case 6: G6Status = value; break;
             case 7: G7Status = value; break;
             case 8: G8Status = value; break;
-            case 9: G9Status = value; break;
-            case 10: G10Status = value; break;
             default: throw new ArgumentOutOfRangeException(nameof(gate));
         }
     }
@@ -119,7 +116,6 @@ public class AssetPreservation : AuditableEntity, IFieldAudited
     {
         1 => G1Comments, 2 => G2Comments, 3 => G3Comments, 4 => G4Comments,
         5 => G5Comments, 6 => G6Comments, 7 => G7Comments, 8 => G8Comments,
-        9 => G9Comments, 10 => G10Comments,
         _ => throw new ArgumentOutOfRangeException(nameof(gate))
     };
 
@@ -135,8 +131,6 @@ public class AssetPreservation : AuditableEntity, IFieldAudited
             case 6: G6Comments = value; break;
             case 7: G7Comments = value; break;
             case 8: G8Comments = value; break;
-            case 9: G9Comments = value; break;
-            case 10: G10Comments = value; break;
             default: throw new ArgumentOutOfRangeException(nameof(gate));
         }
     }
@@ -147,7 +141,7 @@ public class AssetPreservation : AuditableEntity, IFieldAudited
     /// <summary>Highest gate whose status is Completed, or null when none is.</summary>
     public int? HighestCompletedGate()
     {
-        for (var g = GateSteps.Max; g >= 1; g--)
+        for (var g = GateSteps.Count; g >= 1; g--)
         {
             if (IsCompleted(GetGateStatus(g))) return g;
         }

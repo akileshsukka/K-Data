@@ -60,7 +60,7 @@ function docStatus(values: (GateDocStatus | null | undefined)[]): GateDocStatus 
   return values.find((v) => !!v) ?? null;
 }
 
-/** The longest list: parts with 8 and 10 steps show the 10. */
+/** The longest list. */
 const most = <T,>(lists: T[][]) => lists.reduce((a, b) => (b.length > a.length ? b : a));
 
 function merge(members: RegisterRow[]): RegisterRow {

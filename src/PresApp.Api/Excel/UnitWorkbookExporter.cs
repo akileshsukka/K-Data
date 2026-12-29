@@ -246,9 +246,8 @@ public sealed class UnitWorkbookExporter(PresAppDbContext db, TimeProvider clock
                         cell.Style.NumberFormat.Format = "@";
                         cell.SetValue(category is { IsActive: true, Code: not null } && category.Section == section ? category.Code : "");
                         break;
-                    case ColumnRole.Field when col.Field!.Gate is { } gate
-                                               && gate > GateSteps.For(a.Discipline.Name, context.Unit.HasInstrumentationItr):
-                        // E9/E10 of an item with 8 steps: says it does not apply instead of looking unfilled.
+                    case ColumnRole.RemovedStep:
+                        // E9/E10 of a template not updated yet: says it does not apply instead of looking unfilled.
                         cell.Style.NumberFormat.Format = "@";
                         cell.SetValue(ExcelColumns.NoGateMark);
                         cell.Style.Fill.BackgroundColor = XLColor.FromHtml("#D9D9D9");

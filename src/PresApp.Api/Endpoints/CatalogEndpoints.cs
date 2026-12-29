@@ -89,7 +89,7 @@ public static class CatalogEndpoints
         // Layout of the E7 electrical test (blocks of the client sheet, required values, ratios).
         group.MapGet("/electrical-test", () => Domain.Assets.ElectricalTestSpec.Blocks);
 
-        // Names of the 10 steps of the instruments with Form Y3 (step 1 first).
+        // Names of the 8 steps of the instruments (Form Y3, step 1 first).
         group.MapGet("/instrumentation-steps", () => Domain.Assets.GateSteps.InstrumentationNames);
     }
 

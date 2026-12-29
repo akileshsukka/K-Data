@@ -24,9 +24,6 @@ public sealed class FieldPlan(SimproField field)
     public string? BaseNorm { get; set; }
     public FieldClass Class { get; set; }
     public Guid? CustomRowId { get; set; }
-
-    /// <summary>Kept in K Data only: never compared nor written, whatever Simpro has.</summary>
-    public bool NotSent { get; set; }
 }
 
 public enum PlanStatus { Existing, New, Inactive, Excluded, NotSynced }
@@ -103,10 +100,6 @@ public sealed class SimproPlanner(SimproOptions options, Dictionary<string, List
                     }
                     f.SimNorm = NormSimpro(f, f.SimRaw);
                 }
-                // An instrument that came back to site: Simpro leaves Removed from Site, the only thing it was told.
-                var gate = plan.Fields.First(f => f.Field.Key == "GATE");
-                if (gate.NotSent && gate.SimNorm == SimproFields.GateCodes[CurrentGate.RemovedFromSite].Code.ToString(CultureInfo.InvariantCulture)) gate.NotSent = false;
-
                 plan.HasBase = sim.BaseHeaders.ContainsKey(asset.Id);
                 if (plan.HasBase)
                 {
@@ -143,12 +136,6 @@ public sealed class SimproPlanner(SimproOptions options, Dictionary<string, List
         return new SyncPlan(plans, simproOnly);
     }
 
-    /// <summary>
-    /// Instruments of Form Y3 have 10 steps with their own meaning; Simpro only has the 8 gates (and no code for G9 or G10). Their
-    /// gates are not sent: what Simpro has stays as it is. Only Removed from Site, which is not a gate, is still sent.
-    /// </summary>
-    public static bool KeepsGatesInKData(Asset a) => GateSteps.Of(a) > GateSteps.Standard;
-
     public static bool IsExcluded(string? tagNo, string? discipline) =>
         (tagNo ?? "").TrimStart().StartsWith("FM", StringComparison.OrdinalIgnoreCase)
         || string.Equals(discipline?.Trim(), "Flange Management", StringComparison.OrdinalIgnoreCase);
@@ -160,18 +147,12 @@ public sealed class SimproPlanner(SimproOptions options, Dictionary<string, List
         var p = a.Preservation ?? new AssetPreservation();
         FieldPlan F(string key) => plan.Fields.First(f => f.Field.Key == key);
 
-        var ownSteps = KeepsGatesInKData(a);
-        var currentGate = ownSteps && p.CurrentGate != CurrentGate.RemovedFromSite ? CurrentGate.New : p.CurrentGate;
-        var removed = p.CurrentGate == CurrentGate.RemovedFromSite || PreservationRules.IsRemoved(p.AssetAvailability);
+        // The 8 steps of the instruments (Form Y3) go to G1–G8 like any other, although Simpro names them after the mechanical gates.
+        var currentGate = p.CurrentGate;
 
         foreach (var f in plan.Fields)
         {
             var key = f.Field.Key;
-            if (ownSteps && SimproFields.IsGate(f.Field) && !(f.Field.Type == SimproType.Gate && removed))
-            {
-                f.NotSent = true;
-                if (f.Field.Type != SimproType.Gate) continue;   // Current Gate keeps "New", the code a new equipment needs
-            }
             switch (f.Field.Type)
             {
                 case SimproType.Reference:
@@ -324,7 +305,7 @@ public sealed class SimproPlanner(SimproOptions options, Dictionary<string, List
         foreach (var f in plan.Fields)
         {
             bool Eq(string? x, string? y) => string.Equals(x ?? "", y ?? "", StringComparison.Ordinal);
-            f.Class = f.NotSent || Eq(f.AppNorm, f.SimNorm) ? FieldClass.Same
+            f.Class = Eq(f.AppNorm, f.SimNorm) ? FieldClass.Same
                 : f.Field.KeepIfBlank && f.AppNorm is null ? FieldClass.Keep
                 : f.Bad is not null ? FieldClass.Invalid
                 : f.Field.Type == SimproType.Reference ? FieldClass.Reference

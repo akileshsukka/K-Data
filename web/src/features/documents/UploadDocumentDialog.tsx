@@ -5,6 +5,7 @@ import { AssetSearch } from "../../components/AssetSearch";
 import { Button } from "../../components/Button";
 import { gatePrefix, isInstrumentationItr } from "../../components/GateStatus";
 import { Dialog } from "../../components/Dialog";
+import { GatePicker } from "./GatePicker";
 import { Field, TextInput } from "../../components/Field";
 import { useToast } from "../../components/Toast";
 import { MAX_FILE_MB, formatSize, useUploadDocument, type UploadInput } from "./useDocuments";
@@ -12,8 +13,9 @@ import { MAX_FILE_MB, formatSize, useUploadDocument, type UploadInput } from "./
 const ACCEPT = "application/pdf,.pdf,image/jpeg,image/png,image/heic,image/heif,image/webp,.jpg,.jpeg,.png,.heic,.heif,.webp";
 
 /**
- * Upload a signed PDF or a photo of a signed sheet. It can cover several gates of this asset and, when one
- * certificate covers several equipment, other assets too (same gates). Each gate it covers is marked Received.
+ * Upload a PDF or a photo: the signed ITR, which marks its gates as Received (an instrument: its 8 steps), or an
+ * additional document, which never changes the documentation. Nothing is chosen beforehand, so nobody marks a gate by
+ * mistake. It can also be for other assets (same gates).
  */
 export function UploadDocumentDialog({ asset, open, onClose, initialGates = [] }: {
   asset: AssetProfile;
@@ -22,7 +24,7 @@ export function UploadDocumentDialog({ asset, open, onClose, initialGates = [] }
   initialGates?: number[];
 }) {
   return (
-    <Dialog open={open} title="Upload signed document" onClose={onClose}>
+    <Dialog open={open} title="Upload document" onClose={onClose}>
       {/* Mounted only while open, so every opening starts clean with the gate it was opened from. */}
       {open && <UploadForm asset={asset} initialGates={initialGates} onClose={onClose} />}
     </Dialog>
@@ -34,7 +36,11 @@ function UploadForm({ asset, initialGates, onClose }: { asset: AssetProfile; ini
   const upload = useUploadDocument();
   const [file, setFile] = useState<File | null>(null);
   const [gates, setGates] = useState<number[]>(initialGates);
-  const all = Array.from({ length: asset.steps }, (_, i) => i + 1);
+  const [signedItr, setSignedItr] = useState<boolean | null>(null);
+  const instrument = isInstrumentationItr(asset.discipline.name);
+  const step = gatePrefix(asset.type);
+  // The signed ITR of an instrument is one for its 8 steps.
+  const whole = instrument && signedItr === true;
   const [others, setOthers] = useState<SearchHit[]>([]);
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -49,16 +55,16 @@ function UploadForm({ asset, initialGates, onClose }: { asset: AssetProfile; ini
     setFile(f);
   }
 
-  const toggle = (g: number) => setGates((cur) => (cur.includes(g) ? cur.filter((x) => x !== g) : [...cur, g].sort((a, b) => a - b)));
-
   async function submit() {
     if (!file) { setError("Choose a PDF or a photo."); return; }
+    if (signedItr === null) { setError("Choose if it is the signed ITR or an additional document."); return; }
+    if (signedItr && !whole && gates.length === 0) { setError("Choose the gates the signed ITR covers."); return; }
     const targets = [asset.id, ...others.map((o) => o.id)];
     const links = targets.flatMap((assetId): UploadInput["links"] =>
-      gates.length ? gates.map((gate) => ({ assetId, gate })) : [{ assetId, gate: null }]);
+      gates.length && !whole ? gates.map((gate) => ({ assetId, gate, signedItr })) : [{ assetId, gate: null, signedItr }]);
     try {
       await upload.mutateAsync({ file, note: note.trim() || null, links });
-      toast(gates.length ? `Uploaded. ${gates.map((g) => `${gatePrefix(asset.type)}${g}`).join(", ")} documentation marked as Received.` : "Uploaded.");
+      toast(signedItr ? `Uploaded. ${whole ? "E1–E8" : gates.map((g) => `${step}${g}`).join(", ")} documentation marked as Received.` : "Uploaded.");
       onClose();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Could not upload the file.");
@@ -77,30 +83,30 @@ function UploadForm({ asset, initialGates, onClose }: { asset: AssetProfile; ini
       </Field>
 
       <fieldset>
-        <legend className="text-sm font-semibold text-ink">Gates of {asset.values.Tag ?? asset.code} it covers</legend>
-        <div className="mt-1 flex flex-wrap gap-1.5">
-          {all.map((g) => (
-            <button
-              key={g}
-              type="button"
-              aria-pressed={gates.includes(g)}
-              onClick={() => toggle(g)}
-              className={`min-h-9 min-w-12 rounded-md border px-3 font-semibold ${gates.includes(g) ? "border-violet bg-violet text-white" : "border-line bg-panel text-ink hover:border-violet"}`}
-            >
-              {gatePrefix(asset.type)}{g}
-            </button>
+        <legend className="text-sm font-semibold text-ink">What is it?</legend>
+        <div className="mt-1 grid gap-2 sm:grid-cols-2">
+          {([
+            [true, "Signed ITR", instrument ? "The signed form. Marks E1–E8 as documentation Received." : "The signed form. Marks its gates as documentation Received."],
+            [false, "Additional document", "Photo, certificate, data sheet… Does not change the documentation status."],
+          ] as const).map(([value, title, detail]) => (
+            <label key={title} className={`flex cursor-pointer gap-2 rounded-md border px-3 py-2 ${signedItr === value ? "border-violet bg-violet-soft" : "border-line hover:border-violet"}`}>
+              <input type="radio" name="document-type" className="mt-1 accent-violet" checked={signedItr === value} onChange={() => { setError(null); setSignedItr(value); }} />
+              <span><span className="font-semibold text-ink">{title}</span><span className="block text-sm text-muted">{detail}</span></span>
+            </label>
           ))}
-          {/* Form Y3: one signed document usually covers every step. */}
-          {isInstrumentationItr(asset.steps) && (
-            <Button variant="quiet" onClick={() => setGates(gates.length === all.length ? [] : all)}>
-              {gates.length === all.length ? "Clear" : "All steps"}
-            </Button>
-          )}
         </div>
-        <p className="mt-1 text-sm text-muted">
-          {gates.length ? "Each selected gate is marked as documentation Received (you can change it afterwards)." : "No gate selected: a general document of the asset."}
-        </p>
       </fieldset>
+
+      {signedItr !== null && !whole && (
+        <fieldset>
+          <legend className="text-sm font-semibold text-ink">Gates of {asset.values.Tag ?? asset.code} {signedItr ? "it covers" : "it is about (optional)"}</legend>
+          <GatePicker step={step} value={gates} onChange={setGates} />
+          <p className="mt-1 text-sm text-muted">
+            {signedItr ? "Each selected gate is marked as documentation Received (you can change it afterwards)."
+              : gates.length ? "It is shown in the selected gates; their documentation status does not change." : "No gate selected: a general document of the asset."}
+          </p>
+        </fieldset>
+      )}
 
       <div>
         <span className="text-sm font-semibold text-ink">Also covers other equipment (optional)</span>
@@ -121,7 +127,7 @@ function UploadForm({ asset, initialGates, onClose }: { asset: AssetProfile; ini
             ))}
           </ul>
         )}
-        {others.length > 0 && <p className="mt-1 text-sm text-muted">They get the same gates selected above.</p>}
+        {others.length > 0 && <p className="mt-1 text-sm text-muted">{whole ? "Only other instruments: their E1–E8 are marked as Received too." : "They get the same type and gates."}</p>}
       </div>
 
       <Field label="Note (optional)">
