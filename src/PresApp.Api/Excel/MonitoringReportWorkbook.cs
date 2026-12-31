@@ -52,6 +52,7 @@ public sealed class MonitoringReportWorkbook(PresAppDbContext db, MonitoringServ
     {
         var unit = await db.Units.AsNoTracking().FirstOrDefaultAsync(u => u.Id == unitId, ct) ?? throw ApiProblem.NotFound("Unit not found.");
         if (from > to) throw ApiProblem.Invalid("The start date is after the end date.");
+        if (from?.Year is < 2000 or > 2100 || to?.Year is < 2000 or > 2100) throw ApiProblem.Invalid("The dates of the report must be between 2000 and 2100.");
         var group = groupId is { } g
             ? await db.Groups.AsNoTracking().Where(x => x.Id == g).Select(x => x.Code + " — " + x.Name).FirstOrDefaultAsync(ct) ?? throw ApiProblem.NotFound("Group not found.")
             : null;

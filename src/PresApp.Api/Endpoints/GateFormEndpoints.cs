@@ -1,3 +1,4 @@
+using PresApp.Api.Hosting;
 using System.Security.Claims;
 using PresApp.Api.Assets;
 using PresApp.Api.Auth;
@@ -18,14 +19,15 @@ public static class GateFormEndpoints
         // The Word file, one page per asset. The values typed are saved with the assets when the role may edit them.
         app.MapPost("/api/units/{unitId:int}/gate-forms/generate", async (int unitId, GateFormGenerateRequest request, ClaimsPrincipal user, GateFormService s, CancellationToken ct) =>
         {
-            var (name, content) = await s.GenerateAsync(unitId, request, user.HasPermission(Permissions.AssetsEdit), user.Identity?.Name ?? "unknown", ct);
+            var (name, content) = await OneAtATime.RecordNosAsync(() =>
+                s.GenerateAsync(unitId, request, user.HasPermission(Permissions.AssetsEdit), user.Identity?.Name ?? "unknown", ct), ct);
             return Results.File(content, GateFormService.DocxType, name);
         }).RequirePermission(Permissions.ExcelExport);
 
         // The values typed, saved without printing (forms made outside the app: their Record No. typed by hand).
         app.MapPost("/api/units/{unitId:int}/gate-forms/save", async (int unitId, GateFormGenerateRequest request, ClaimsPrincipal user, GateFormService s, CancellationToken ct) =>
         {
-            await s.SaveAsync(unitId, request, user.Identity?.Name ?? "unknown", ct);
+            await OneAtATime.RecordNosAsync(async () => { await s.SaveAsync(unitId, request, user.Identity?.Name ?? "unknown", ct); return true; }, ct);
             return Results.NoContent();
         }).RequirePermission(Permissions.AssetsEdit);
 

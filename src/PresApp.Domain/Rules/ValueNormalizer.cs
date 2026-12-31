@@ -37,11 +37,14 @@ public static partial class ValueNormalizer
         ["On going"] = "Ongoing",
     };
 
-    /// <summary>Trim, one space between words, line breaks kept, case kept. Empty → null.</summary>
+    /// <summary>
+    /// Trim, one space between words, line breaks kept, case kept. Empty → null. Control characters pasted from other programs
+    /// are dropped (Word and Excel files cannot hold them); the line break of Word (vertical tab) is a line break.
+    /// </summary>
     public static string? CleanText(string? value)
     {
         if (value is null) return null;
-        var lines = value.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n')
+        var lines = ControlRegex().Replace(value.Replace('\v', '\n'), "").Replace("\r\n", "\n").Replace('\r', '\n').Split('\n')
             .Select(l => SpacesRegex().Replace(l, " ").Trim());
         var text = string.Join("\n", lines).Trim();
         return text.Length == 0 ? null : text;
@@ -71,8 +74,28 @@ public static partial class ValueNormalizer
         return match is null ? (value, false) : (match, true);
     }
 
-    public static bool TryParseDecimal(string? raw, out decimal value) =>
-        decimal.TryParse(raw?.Trim().Replace(",", ""), NumberStyles.Number, CultureInfo.InvariantCulture, out value);
+    /// <summary>
+    /// A number as people type it: 42.5, 1,250.75 and 1,250 (comma between thousands), and 42,5 or 0,500 (decimal comma, as the
+    /// app's own forms read it). A mix that is neither (1.234,5 or 1,2,3) is not a number.
+    /// </summary>
+    public static bool TryParseDecimal(string? raw, out decimal value)
+    {
+        var text = raw?.Trim() ?? "";
+        if (text.Contains(','))
+        {
+            if (ThousandsRegex().IsMatch(text)) text = text.Replace(",", "");
+            else if (text.IndexOf(',') == text.LastIndexOf(',') && !text.Contains('.')) text = text.Replace(',', '.');
+            else { value = 0; return false; }
+        }
+        return decimal.TryParse(text, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint | NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite,
+            CultureInfo.InvariantCulture, out value);
+    }
+
+    [GeneratedRegex(@"^[+-]?[1-9]\d{0,2}(,\d{3})+(\.\d+)?$")]
+    private static partial Regex ThousandsRegex();
+
+    [GeneratedRegex(@"[\u0000-\u0008\u000C\u000E-\u001F\uFFFE\uFFFF]")]
+    private static partial Regex ControlRegex();
 
     [GeneratedRegex(@"[ \t ]+")]
     private static partial Regex SpacesRegex();

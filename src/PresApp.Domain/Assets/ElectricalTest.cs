@@ -78,6 +78,9 @@ public sealed record ElectricalBlock(string Key, string Title, string? Unit, boo
 /// <summary>Layout and rules of the E7 test: blocks in the order of the client sheet, required values, ratios.</summary>
 public static class ElectricalTestSpec
 {
+    /// <summary>Largest value accepted (the columns hold 14 digits before the decimal point).</summary>
+    public const decimal Largest = 10_000_000_000_000;
+
     public static readonly IReadOnlyList<ElectricalBlock> Blocks = Build();
 
     public static readonly IReadOnlyList<ElectricalMeasure> Measures = Blocks.SelectMany(b => b.Measures).ToList();

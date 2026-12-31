@@ -24,4 +24,15 @@ public class MeasurementType
     public AssetTypes AppliesTo { get; set; } = AssetTypes.Equipment | AssetTypes.Pipeline;
     public int SortOrder { get; set; }
     public bool IsActive { get; set; } = true;
+
+    /// <summary>No measurement of the catalogue gets near it; it stops a slip of the keyboard where there is no maximum.</summary>
+    public const decimal Largest = 1_000_000;
+
+    /// <summary>Why the value cannot be a reading of this measurement (without the final stop), or null.</summary>
+    public string? Refusal(decimal value)
+    {
+        if (MinValue is { } min && value < min || MaxValue is { } max && value > max)
+            return $"{Label} must be between {MinValue?.ToString() ?? "−∞"} and {MaxValue?.ToString() ?? "∞"}";
+        return Math.Abs(value) > Largest ? $"{Label} is not a possible value: check the number" : null;
+    }
 }

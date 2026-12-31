@@ -1,3 +1,4 @@
+using PresApp.Domain.Rules;
 using System.Security.Claims;
 using PresApp.Api.Assets;
 using PresApp.Api.Auth;
@@ -63,7 +64,7 @@ public static class AssetEndpoints
 
         app.MapPost("/api/assets", async (CreateAssetRequest request, ClaimsPrincipal user, AssetEditor e, CancellationToken ct) =>
         {
-            var created = await e.CreateAsync(request, user, ct);
+            var created = await OneAtATime.EquipmentIdsAsync(() => e.CreateAsync(request, user, ct), ct);
             return Results.Created($"/api/assets/{created.Id}", created);
         }).RequirePermission(Permissions.AssetsManage);
 
@@ -84,7 +85,7 @@ public static class AssetEndpoints
         app.MapGet("/api/assets/{id:guid}/split", (Guid id, AssetSplit s, CancellationToken ct) =>
             s.PreviewAsync(id, ct)).RequirePermission(Permissions.AssetsManage);
         app.MapPost("/api/assets/{id:guid}/split", (Guid id, SplitAssetRequest request, ClaimsPrincipal user, AssetSplit s, CancellationToken ct) =>
-            s.SplitAsync(id, request, user.Identity?.Name ?? "", ct)).RequirePermission(Permissions.AssetsManage);
+            OneAtATime.EquipmentIdsAsync(() => s.SplitAsync(id, request, user.Identity?.Name ?? "", ct), ct)).RequirePermission(Permissions.AssetsManage);
 
         // Effective on: today's gate changes of the asset count in yesterday's daily report (or back to today).
         app.MapGet("/api/assets/{id:guid}/effective-on", (Guid id, EffectiveOnService s, CancellationToken ct) =>
@@ -99,7 +100,8 @@ public static class AssetEndpoints
             Bulk(request, apply: true, user, e, s, ct)).RequirePermission(Permissions.BulkEdit);
 
         app.MapPost("/api/units/{id:int}/lines/bulk", (int id, bool? apply, BulkLinesRequest request, ClaimsPrincipal user, AssetEditor e, CancellationToken ct) =>
-            e.BulkLinesAsync(id, request.Text, apply == true, ct, request.CheckFormat, user)).RequirePermission(Permissions.AssetsManage);
+            apply == true ? OneAtATime.EquipmentIdsAsync(() => e.BulkLinesAsync(id, request.Text, true, ct, request.CheckFormat, user), ct)
+                : e.BulkLinesAsync(id, request.Text, false, ct, request.CheckFormat, user)).RequirePermission(Permissions.AssetsManage);
 
         // Non-standard line numbers read again (after pipe specs or line codes were added): fills only empty fields.
         app.MapPost("/api/units/{id:int}/lines/reread", (int id, AssetEditor e, CancellationToken ct) =>
@@ -108,13 +110,13 @@ public static class AssetEndpoints
 
     private static Task<BulkResult> Bulk(BulkRequest request, bool apply, ClaimsPrincipal user, AssetEditor e, EffectiveOnService s, CancellationToken ct)
     {
-        if (!request.Field.Equals(EffectiveOnService.BulkField, StringComparison.OrdinalIgnoreCase)) return e.BulkAsync(request, apply, user, ct);
+        if (request.Field?.Equals(EffectiveOnService.BulkField, StringComparison.OrdinalIgnoreCase) != true) return e.BulkAsync(request, apply, user, ct);
         if (!user.HasPermission(Permissions.AssetsEffectiveOn)) throw ApiProblem.Forbidden("Your role cannot change Effective on.");
         return s.BulkAsync(request, apply, ct);
     }
 
     private static AssetType? ParseType(string? type) =>
-        Enum.TryParse<AssetType>(type, true, out var t) ? t : null;
+        EnumText.TryParse<AssetType>(type, out var t, ignoreCase: true) ? t : null;
 
     /// <summary>
     /// Where a change came from is shown only to roles with history.source; changes of the internal non-standard line number mark

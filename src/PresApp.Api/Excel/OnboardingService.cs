@@ -52,6 +52,7 @@ public sealed class OnboardingService(PresAppDbContext db, AuditContext audit, T
         await file.CopyToAsync(buffer, ct);
         if (buffer.Length == 0 || buffer.Length > ExcelImportService.MaxFileBytes) throw ApiProblem.Invalid("Upload an .xlsx file of at most 20 MB.");
         var bytes = buffer.ToArray();
+        if (!await db.Units.AnyAsync(u => u.Id == unitId, ct)) throw ApiProblem.NotFound("The unit");
 
         var run = new ImportRun
         {

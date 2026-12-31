@@ -23,9 +23,14 @@ public sealed class LineNumberRules(HashSet<string> specs, HashSet<string> insul
 
     public LineNumberReading Read(string? lineNumber) => LineNumber.Read(lineNumber, specs.Contains, insulation.Contains, services.Contains);
 
+    /// <summary>A size no pipe has (it would not fit its column either), or null.</summary>
+    public static string? SizeProblem(LineNumberReading r) =>
+        r.SizeIn is > Domain.Assets.PipelineDetail.MaxSizeIn ? $"The size {r.SizeText}\" in the line number is not possible: check the number." : null;
+
     /// <summary>Why the number cannot be loaded into a unit, or null when it can.</summary>
     public static string? Refusal(LineNumberReading r, int unitNumber, string unitName, bool checkFormat, bool mayTurnCheckOff)
     {
+        if (SizeProblem(r) is { } size) return size;
         if (checkFormat && !r.IsStandard)
             return r.Problem + (mayTurnCheckOff ? " To load it as it is, turn off the line number format check." : "");
         if (r.Unit is null) return "The line number must start with the unit number, e.g. " + unitNumber + "-1009.";

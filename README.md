@@ -39,7 +39,7 @@ npm run dev
 
 - The development user is set in `src/PresApp.Api/appsettings.Development.json` (`Auth:DevelopmentUserEmail`). That mode exists only in the Development environment.
 - Another database: create `src/PresApp.Api/appsettings.Local.json` (ignored by Git) with your own `ConnectionStrings:PresApp`.
-- Tests: `dotnet test`.
+- Tests: `dotnet test`. `RobustnessTests` calls every endpoint (found by itself, new ones included) with broken bodies, extreme values and wrong files: no answer may be a 500.
 - Data model changes: `dotnet ef migrations add <Name> -p src/PresApp.Infrastructure -s src/PresApp.Infrastructure -o Data/Migrations`. PresApp applies migrations by itself on start-up.
 
 ## Unit Excel

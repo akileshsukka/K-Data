@@ -1,6 +1,7 @@
 using System.Globalization;
 using PresApp.Domain.Assets;
 using PresApp.Domain.Catalog;
+using PresApp.Domain.Common;
 using PresApp.Domain.Rules;
 
 namespace PresApp.Api.Assets;
@@ -121,11 +122,14 @@ public static class FieldValues
             case FieldKind.Date:
                 if (!DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d))
                     return $"{field.Label} must be a date (yyyy-MM-dd).";
+                if (d.Year < 2000) return $"{field.Label}: {text} is not a possible date.";
+                if (d > SiteClock.Today(TimeProvider.System)) return $"{field.Label} cannot be in the future.";
                 value = d;
                 return null;
             case FieldKind.Number:
                 if (!ValueNormalizer.TryParseDecimal(text, out var n)) return $"{field.Label} must be a number.";
                 if (field.Min is { } min && n < min) return $"{field.Label} cannot be less than {min}.";
+                if (field.Max is { } max && n > max) return $"{field.Label} cannot be more than {max.ToString("N0", CultureInfo.InvariantCulture)}.";
                 value = n;
                 return null;
             default:
