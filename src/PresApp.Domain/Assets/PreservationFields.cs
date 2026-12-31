@@ -39,6 +39,7 @@ public sealed record FieldDef(
     int? Gate = null,
     bool BulkEditable = true,
     decimal? Min = null,
+    decimal? Max = null,
     string? PipelineOptionSet = null,
     bool PipelineMultiple = false)
 {
@@ -81,7 +82,7 @@ public static class PreservationFields
     private static readonly Dictionary<string, FieldDef> ByKey =
         All.ToDictionary(f => f.Key, StringComparer.OrdinalIgnoreCase);
 
-    public static FieldDef? Find(string key) => ByKey.GetValueOrDefault(key);
+    public static FieldDef? Find(string? key) => key is null ? null : ByKey.GetValueOrDefault(key);
 
     public static bool IsGateStatus(FieldDef f) => f.Gate is not null && f.Key.EndsWith("Status", StringComparison.Ordinal);
 
@@ -98,8 +99,8 @@ public static class PreservationFields
             new("Priority", "Priority", SectionIdentity, FieldKind.Choice, FieldOwner.Asset, OptionSetKeys.Priority, 40, Permissions.AssetsEdit),
 
             // Line (pipelines only): size, spec, service and insulation come from the line number
-            new(nameof(PipelineDetail.LengthM), "Length (m)", SectionLine, FieldKind.Number, FieldOwner.Pipeline, null, 0, Permissions.AssetsEdit, Min: 0),
-            new(nameof(PipelineDetail.SizeIn), "Size (in)", SectionLine, FieldKind.Number, FieldOwner.Pipeline, null, 0, Permissions.AssetsEdit, BulkEditable: false, Min: 0),
+            new(nameof(PipelineDetail.LengthM), "Length (m)", SectionLine, FieldKind.Number, FieldOwner.Pipeline, null, 0, Permissions.AssetsEdit, Min: 0, Max: PipelineDetail.MaxLengthM),
+            new(nameof(PipelineDetail.SizeIn), "Size (in)", SectionLine, FieldKind.Number, FieldOwner.Pipeline, null, 0, Permissions.AssetsEdit, BulkEditable: false, Min: 0, Max: PipelineDetail.MaxSizeIn),
             new(nameof(PipelineDetail.PipeSpec), "Pipe spec", SectionLine, FieldKind.Text, FieldOwner.Pipeline, null, 50, Permissions.AssetsEdit),
             new(nameof(PipelineDetail.Service), "Service", SectionLine, FieldKind.Text, FieldOwner.Pipeline, null, PipelineDetail.CodeLength, Permissions.AssetsEdit),
             new(nameof(PipelineDetail.PidNumber), "P&ID number", SectionLine, FieldKind.Text, FieldOwner.Pipeline, null, PipelineDetail.PidLength, Permissions.AssetsEdit),

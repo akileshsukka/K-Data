@@ -155,7 +155,7 @@ public sealed class MonitoringService(PresAppDbContext db, AssetEditor editor, T
     /// </summary>
     public async Task<RoundResult> SaveRoundAsync(RoundRequest request, ClaimsPrincipal user, CancellationToken ct)
     {
-        var rows = (request.Rows ?? []).Where(r => r.Values is { Count: > 0 } || r.Pressure is not null).ToList();
+        var rows = (request.Rows ?? []).Where(r => r is not null && (r.Values is { Count: > 0 } || r.Pressure is not null)).ToList();
         if (rows.Count == 0) throw ApiProblem.Invalid("Enter at least one reading.");
         if (rows.Count > 500) throw ApiProblem.Invalid("Save at most 500 assets in one round.");
         if (rows.Select(r => r.AssetId).Distinct().Count() != rows.Count) throw ApiProblem.Invalid("An asset appears twice in the round.");

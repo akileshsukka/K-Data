@@ -310,10 +310,9 @@ public sealed partial class ReadingsWorkbook(PresAppDbContext db, AssetEditor ed
                     changes.Add(Change(asset.Id, type.Key, ImportOutcome.Invalid, $"{column.Header} is not a number; it was not loaded.", text, current));
                     continue;
                 }
-                if (type.MinValue is { } min && value < min || type.MaxValue is { } max && value > max)
+                if (type.Refusal(value) is { } refusal)
                 {
-                    changes.Add(Change(asset.Id, type.Key, ImportOutcome.Invalid,
-                        $"{type.Label} must be between {type.MinValue?.ToString() ?? "−∞"} and {type.MaxValue?.ToString() ?? "∞"}; it was not loaded.", text, current));
+                    changes.Add(Change(asset.Id, type.Key, ImportOutcome.Invalid, $"{refusal}; it was not loaded.", text, current));
                     continue;
                 }
                 var shown = value.ToString(CultureInfo.InvariantCulture);

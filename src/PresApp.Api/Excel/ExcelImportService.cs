@@ -53,6 +53,7 @@ public sealed partial class ExcelImportService(PresAppDbContext db, AuditContext
     public async Task<ImportRunDetail> PreviewAsync(Stream file, string fileName, int unitId, string uploadedBy, CancellationToken ct)
     {
         var bytes = await ReadAllAsync(file, ct);
+        if (!await db.Units.AnyAsync(u => u.Id == unitId, ct)) throw ApiProblem.NotFound("The unit");
         var run = new ImportRun
         {
             Kind = ImportKind.Update, FileName = Path.GetFileName(fileName), UnitId = unitId,

@@ -57,7 +57,7 @@ public static class WorkbookFormat
         {
             XLDataType.Blank => "",
             XLDataType.Text => v.GetText(),
-            XLDataType.Number => ((decimal)v.GetNumber()).ToString(CultureInfo.InvariantCulture),
+            XLDataType.Number => Math.Abs(v.GetNumber()) < 1e28 ? ((decimal)v.GetNumber()).ToString(CultureInfo.InvariantCulture) : v.GetNumber().ToString(CultureInfo.InvariantCulture),
             XLDataType.Boolean => v.GetBoolean() ? "TRUE" : "FALSE",
             XLDataType.DateTime => v.GetDateTime().ToString(v.GetDateTime().TimeOfDay == TimeSpan.Zero ? "yyyy-MM-dd" : "yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture),
             XLDataType.TimeSpan => v.GetTimeSpan().ToString(),

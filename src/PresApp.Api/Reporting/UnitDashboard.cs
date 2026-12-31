@@ -415,7 +415,8 @@ public sealed class UnitDashboard(PresAppDbContext db)
         var clean = new List<(SaveCategory Source, string Label, CategorySection Section, List<string> Keywords)>();
         foreach (var c in request)
         {
-            var label = ValueNormalizer.CleanText(c.Label) ?? throw ApiProblem.Invalid("Every category needs a description.");
+            var label = c is null ? null : ValueNormalizer.CleanText(c.Label);
+            if (c is null || label is null) throw ApiProblem.Invalid("Every category needs a description.");
             if (label.Length > DashboardCategory.ShortText) throw ApiProblem.Invalid($"\"{label[..40]}…\" is longer than 200 characters.");
             if (!TryParseSection(c.Section, out var section)) throw ApiProblem.Invalid($"Section of \"{label}\" must be Hold or Not Applicable.");
             if (c.Priority is < 1 or > 999) throw ApiProblem.Invalid($"Keyword priority of \"{label}\" must be between 1 and 999.");

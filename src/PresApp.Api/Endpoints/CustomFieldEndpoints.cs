@@ -1,3 +1,4 @@
+using PresApp.Domain.Rules;
 using PresApp.Api.Auth;
 using PresApp.Api.CustomFields;
 using PresApp.Api.Hosting;
@@ -13,7 +14,7 @@ public static class CustomFieldEndpoints
     {
         app.MapGet("/api/catalog/custom-fields", (string? type, bool? all, CustomFieldService s, CancellationToken ct) =>
         {
-            AssetType? t = type is null ? null : Enum.TryParse<AssetType>(type, out var x) ? x : throw ApiProblem.Invalid("Unknown asset type.");
+            AssetType? t = type is null ? null : EnumText.TryParse<AssetType>(type, out var x) ? x : throw ApiProblem.Invalid("Unknown asset type.");
             return s.ListAsync(t, activeOnly: all != true, ct);
         }).RequirePermission(Permissions.AssetsView);
 

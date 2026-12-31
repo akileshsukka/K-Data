@@ -38,7 +38,7 @@ public static class OptionSetEndpoints
             if (Locked.Contains(key)) throw ApiProblem.Invalid("The gate status list is fixed: the gate rules depend on it.");
             var set = await db.OptionSets.Include(s => s.Values).FirstOrDefaultAsync(s => s.Key == key && !s.Key.StartsWith("CF."), ct)
                       ?? throw ApiProblem.NotFound("List");
-            var incoming = (r.Values ?? []).Select(v => (Value: ValueNormalizer.CleanText(v.Value), v.IsActive)).Where(v => v.Value is not null).ToList();
+            var incoming = (r.Values ?? []).Where(v => v is not null).Select(v => (Value: ValueNormalizer.CleanText(v.Value), v.IsActive)).Where(v => v.Value is not null).ToList();
             if (incoming.Select(v => ValueNormalizer.ListKey(v.Value!)).Distinct().Count() != incoming.Count) throw ApiProblem.Invalid("A value appears twice.");
             if (incoming.Any(v => v.Value!.Length > 200)) throw ApiProblem.Invalid("Each value allows at most 200 characters.");
             if (!incoming.Any(v => v.IsActive)) throw ApiProblem.Invalid("Keep at least one active value.");

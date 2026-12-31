@@ -5,6 +5,10 @@ namespace PresApp.Domain.Assets;
 /// <summary>Pipeline-only data (1:1 with <see cref="Asset"/>). Size, spec and service are read from the line number; class and flange type come from the pipe spec catalogue.</summary>
 public class PipelineDetail : AuditableEntity, IFieldAudited
 {
+    /// <summary>Largest length and size accepted: far above any real line, so only a typing error is refused.</summary>
+    public const decimal MaxLengthM = 100_000;
+    public const decimal MaxSizeIn = 1_000;
+
     public Guid AssetId { get; set; }
     public Asset Asset { get; set; } = null!;
 

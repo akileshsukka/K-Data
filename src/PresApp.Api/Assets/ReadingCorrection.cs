@@ -65,8 +65,7 @@ public sealed class ReadingCorrection(PresAppDbContext db, AssetQueries queries,
             var key = MonitoringService.PressureKeyFor(p.PreservedAtUtc, measuredAt);
             newType = types.Values.FirstOrDefault(t => t.Key == key) ?? oldType;
         }
-        if (newType.MinValue is { } min && request.Value < min || newType.MaxValue is { } max && request.Value > max)
-            throw ApiProblem.Invalid($"{newType.Label} must be between {newType.MinValue?.ToString() ?? "−∞"} and {newType.MaxValue?.ToString() ?? "∞"}.");
+        if (newType.Refusal(request.Value) is { } refusal) throw ApiProblem.Invalid($"{refusal}.");
 
         if (reading.MeasuredAtUtc == measuredAt && reading.Value == request.Value && newType.Id == oldType.Id)
             throw ApiProblem.Invalid("Nothing to correct: the date and the value are the same.");

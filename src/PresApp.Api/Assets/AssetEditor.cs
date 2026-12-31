@@ -31,7 +31,7 @@ public sealed class AssetEditor(PresAppDbContext db, AssetQueries queries, Audit
 
     public async Task<PatchResponse> PatchAsync(Guid id, PatchRequest request, ClaimsPrincipal user, CancellationToken ct)
     {
-        if (request.Changes is not { Count: > 0 }) throw ApiProblem.Invalid("No changes were sent.");
+        if (request.Changes is not { Count: > 0 } || request.Changes.Any(c => c?.Field is null)) throw ApiProblem.Invalid("No changes were sent.");
         var asset = await queries.LoadAsync(id, tracking: true, ct);
         var options = await ActiveOptionsAsync(ct);
 
@@ -76,8 +76,10 @@ public sealed class AssetEditor(PresAppDbContext db, AssetQueries queries, Audit
             reading = (await LineNumberRules.LoadAsync(db, ct)).Read(asset.Tag);
             if (!reading.IsStandard && !user.HasPermission(Permissions.LinesNonStandard))
                 errors["Tag"] = [$"{reading.Problem} Your role can only give a line a number in the standard format."];
+            if (LineNumberRules.SizeProblem(reading) is { } size) errors["Tag"] = [size];
         }
         if (errors.Count > 0) throw ApiProblem.Invalid(errors.Values.First()[0], errors);
+        if (asset.IsActive && changed.Any(f => f.Key == "Tag")) await EnsureTagsFreeAsync([asset], ct);
 
         if (reading is not null)
         {
@@ -168,7 +170,7 @@ public sealed class AssetEditor(PresAppDbContext db, AssetQueries queries, Audit
 
     public async Task<AssetProfile> SetGateDocumentAsync(Guid id, int gate, GateDocRequest request, CancellationToken ct)
     {
-        if (!Enum.TryParse<DocumentationStatus>(request.Status, true, out var status)) throw ApiProblem.Invalid($"\"{request.Status}\" is not a documentation status.");
+        if (!EnumText.TryParse<DocumentationStatus>(request.Status, out var status, ignoreCase: true)) throw ApiProblem.Invalid($"\"{request.Status}\" is not a documentation status.");
         var reference = ValueNormalizer.CleanText(request.Reference);
         var note = ValueNormalizer.CleanText(request.Note);
         if (reference?.Length > 255 || note?.Length > 1000) throw ApiProblem.Invalid("Reference allows 255 characters and note 1,000.");
@@ -198,7 +200,7 @@ public sealed class AssetEditor(PresAppDbContext db, AssetQueries queries, Audit
 
     public async Task<AssetProfile> CreateAsync(CreateAssetRequest request, ClaimsPrincipal user, CancellationToken ct)
     {
-        if (!Enum.TryParse<AssetType>(request.Type, true, out var type)) throw ApiProblem.Invalid("Unknown asset type.");
+        if (!EnumText.TryParse<AssetType>(request.Type, out var type, ignoreCase: true)) throw ApiProblem.Invalid("Unknown asset type.");
         var unit = await db.Units.FirstOrDefaultAsync(u => u.Id == request.UnitId && u.IsActive, ct) ?? throw ApiProblem.Invalid("Choose a valid unit.");
         var discipline = await db.Disciplines.FirstOrDefaultAsync(d => d.Id == request.DisciplineId && d.IsActive, ct)
                          ?? throw ApiProblem.Invalid("Choose a valid discipline.");
@@ -220,6 +222,7 @@ public sealed class AssetEditor(PresAppDbContext db, AssetQueries queries, Audit
             if (LineNumberRules.Refusal(line, unit.Number, unit.Name, request.CheckFormat, mayTurnOff) is { } refusal) throw ApiProblem.Invalid(refusal);
         }
         if (request.LengthM is < 0) throw ApiProblem.Invalid("The length cannot be negative.");
+        if (request.LengthM is > PipelineDetail.MaxLengthM) throw ApiProblem.Invalid($"The length cannot be more than {PipelineDetail.MaxLengthM:N0} m.");
         var pid = ValueNormalizer.CleanText(request.PidNumber);
         if (pid?.Length > PipelineDetail.PidLength) throw ApiProblem.Invalid($"The P&ID number allows at most {PipelineDetail.PidLength} characters.");
         if (tag.Length > 55 || description?.Length > 255) throw ApiProblem.Invalid("Tag allows 55 characters and description 255.");
@@ -282,9 +285,29 @@ public sealed class AssetEditor(PresAppDbContext db, AssetQueries queries, Audit
     public async Task<AssetProfile> SetActiveAsync(Guid id, bool active, CancellationToken ct)
     {
         var asset = await queries.LoadAsync(id, tracking: true, ct);
+        if (active && !asset.IsActive) await EnsureTagsFreeAsync([asset], ct);
         asset.IsActive = active;
         await db.SaveChangesAsync(ct);
         return await queries.ProfileAsync(id, ct);
+    }
+
+    /// <summary>
+    /// An active tag is used once per unit, also after a rename or a reactivation: with two, the Excel files cannot tell which
+    /// asset a row is. Checks the given assets (as they will be) against the active ones and against each other.
+    /// </summary>
+    private async Task EnsureTagsFreeAsync(IReadOnlyList<Asset> assets, CancellationToken ct)
+    {
+        var mine = assets.Where(a => !string.IsNullOrWhiteSpace(a.Tag)).ToList();
+        if (mine.GroupBy(a => (a.UnitId, a.Tag!.ToLowerInvariant())).FirstOrDefault(g => g.Count() > 1) is { } twice)
+            throw ApiProblem.Conflict($"{twice.First().Tag} is the tag of two of the selected assets ({string.Join(", ", twice.Select(a => a.Code))}). Nothing was saved.");
+        var ids = mine.Select(a => a.Id).ToList();
+        foreach (var unit in mine.GroupBy(a => a.UnitId))
+        {
+            var tags = unit.Select(a => a.Tag!.ToLowerInvariant()).ToList();
+            var taken = await db.Assets.AsNoTracking().Where(a => a.UnitId == unit.Key && a.IsActive && a.Tag != null && tags.Contains(a.Tag.ToLower()) && !ids.Contains(a.Id))
+                .OrderBy(a => a.Code).Select(a => new { a.Tag, a.Code }).FirstOrDefaultAsync(ct);
+            if (taken is not null) throw ApiProblem.Conflict($"{taken.Tag} is already the tag of {taken.Code}, an active asset of this unit. Nothing was saved.");
+        }
     }
 
     public const int MaxSetActiveAssets = 1000;
@@ -303,6 +326,7 @@ public sealed class AssetEditor(PresAppDbContext db, AssetQueries queries, Audit
         if (assets.Count != ids.Count) throw ApiProblem.NotFound("Some of the selected assets no longer exist. Reload the page.");
 
         var changing = assets.Where(a => a.IsActive != request.Active).ToList();
+        if (request.Active) await EnsureTagsFreeAsync(changing, ct);
         foreach (var a in changing) a.IsActive = request.Active;
         await db.SaveChangesAsync(ct);
         return new SetActiveResult(changing.Count, assets.Count - changing.Count);
@@ -351,14 +375,17 @@ public sealed class AssetEditor(PresAppDbContext db, AssetQueries queries, Audit
         {
             var raw = lines[i].Trim();
             if (raw.Length == 0) continue;
-            var cells = raw.Split(raw.Contains('\t') ? '\t' : raw.Contains(';') ? ';' : ',').Select(c => c.Trim()).ToArray();
+            var separator = raw.Contains('\t') ? '\t' : raw.Contains(';') ? ';' : ',';
+            var cells = raw.Split(separator).Select(c => c.Trim()).ToArray();
+            // "line,42,5" or "line,1,250": the last comma belongs to the length.
+            if (separator == ',' && cells.Length == 3 && cells[1].Length > 0 && cells[2].Length > 0 && char.IsDigit(cells[2][0])) cells = [cells[0], $"{cells[1]},{cells[2]}"];
             var tag = ValueNormalizer.CleanText(cells[0]) ?? "";
             if (ExcelHeader(tag)) continue;
             decimal? length = null;
             string? problem = null;
             if (cells.Length > 1 && cells[1].Length > 0)
             {
-                if (ValueNormalizer.TryParseDecimal(cells[1].Replace("m", "", StringComparison.OrdinalIgnoreCase), out var l) && l >= 0) length = l;
+                if (ValueNormalizer.TryParseDecimal(cells[1].Replace("m", "", StringComparison.OrdinalIgnoreCase), out var l) && l is >= 0 and <= PipelineDetail.MaxLengthM) length = l;
                 else problem = $"Length \"{cells[1]}\" is not a number of metres.";
             }
             var parts = rules.Read(tag);
@@ -441,6 +468,7 @@ public sealed class AssetEditor(PresAppDbContext db, AssetQueries queries, Audit
     {
         if (request.AssetIds is not { Count: > 0 }) throw ApiProblem.Invalid("Select at least one asset.");
         if (request.AssetIds.Count > 2000) throw ApiProblem.Invalid("Select at most 2,000 assets at a time.");
+        if (request.Field is null) throw ApiProblem.Invalid("Choose the field to change.");
         if (request.Field.Equals(CategoryField, StringComparison.OrdinalIgnoreCase)) return await BulkCategoryAsync(request, apply, user, ct);
         if (request.Field.Equals(DisciplineField, StringComparison.OrdinalIgnoreCase)) return await BulkDisciplineAsync(request, apply, user, ct);
         if (request.Field.StartsWith(CustomFieldPrefix, StringComparison.OrdinalIgnoreCase)) return await BulkCustomAsync(request, apply, user, ct);
@@ -712,8 +740,7 @@ public sealed class AssetEditor(PresAppDbContext db, AssetQueries queries, Audit
         foreach (var v in values)
         {
             if (!types.TryGetValue(v.MeasurementTypeId, out var type)) throw ApiProblem.Invalid("Unknown measurement.");
-            if (type.MinValue is { } min && v.Value < min || type.MaxValue is { } max && v.Value > max)
-                throw ApiProblem.Invalid($"{type.Label} must be between {type.MinValue?.ToString() ?? "−∞"} and {type.MaxValue?.ToString() ?? "∞"}.");
+            if (type.Refusal(v.Value) is { } refusal) throw ApiProblem.Invalid($"{refusal}.");
 
             db.Readings.Add(new Reading
             {

@@ -1,3 +1,4 @@
+using PresApp.Domain.Rules;
 using System.Globalization;
 using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
@@ -58,7 +59,7 @@ public static class ExcelEndpoints
         app.MapPost("/api/units/{unitId:int}/excel/inactive/export", async (int unitId, InactiveExportRequest request, ClaimsPrincipal user,
             UnitWorkbookExporter unitExporter, PipingWorkbookExporter pipingExporter, Piping.PipingViewSettings view, CancellationToken ct) =>
         {
-            var type = Enum.TryParse<AssetType>(request.Type, ignoreCase: true, out var t) ? t : throw ApiProblem.Invalid("Unknown register.");
+            var type = EnumText.TryParse<AssetType>(request.Type, out var t, ignoreCase: true) ? t : throw ApiProblem.Invalid("Unknown register.");
             var by = user.Identity?.Name ?? "unknown";
             var ids = request.AssetIds ?? [];
             var result = type == AssetType.Pipeline
@@ -148,7 +149,7 @@ public static class ExcelEndpoints
                 if (!user.HasPermission(Permissions.AssetsManage)) throw ApiProblem.Forbidden("Only an administrator can apply a client list.");
                 if (await db.ImportRuns.AnyAsync(r => r.Id == id && r.LineFormatCheckOff, ct) && !user.HasPermission(Permissions.LinesNonStandard))
                     throw ApiProblem.Forbidden("This line list was checked with the line number format check off; your role cannot apply it.");
-                return await onboarding.ApplyAsync(id, by, ct, request?.Decisions);
+                return await OneAtATime.EquipmentIdsAsync(() => onboarding.ApplyAsync(id, by, ct, request?.Decisions), ct);
             }
             if (kind == ImportKind.ElectricalTest)
             {

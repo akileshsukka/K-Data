@@ -198,6 +198,7 @@ public sealed class ElectricalTestWorkbook(PresAppDbContext db, AuditContext aud
         await file.CopyToAsync(buffer, ct);
         if (buffer.Length == 0 || buffer.Length > ExcelImportService.MaxFileBytes) throw ApiProblem.Invalid("Upload an .xlsx file of at most 20 MB.");
         var bytes = buffer.ToArray();
+        if (!await db.Units.AnyAsync(u => u.Id == unitId, ct)) throw ApiProblem.NotFound("The unit");
         var run = new ImportRun
         {
             Kind = ImportKind.ElectricalTest, FileName = Path.GetFileName(fileName), UnitId = unitId,
@@ -335,9 +336,9 @@ public sealed class ElectricalTestWorkbook(PresAppDbContext db, AuditContext aud
                 var currentTera = test is not null && ElectricalTestSpec.IsTera(test, measure.Key);
                 var currentText = current is { } cv ? Show(cv, currentTera) : null;
                 var excelText = tera ? $"{text} {ElectricalTestSpec.Tera}" : text;
-                if (!ValueNormalizer.TryParseDecimal(text, out var value) || value < 0)
+                if (!ValueNormalizer.TryParseDecimal(text, out var value) || value is < 0 or > ElectricalTestSpec.Largest)
                 {
-                    testChanges.Add(Change(asset, measure.Key, ImportOutcome.Invalid, $"{measure.Label} must be a number (0 or more).", excelText, currentText));
+                    testChanges.Add(Change(asset, measure.Key, ImportOutcome.Invalid, value > ElectricalTestSpec.Largest ? $"{measure.Label} is too large: check the number." : $"{measure.Label} must be a number (0 or more).", excelText, currentText));
                     continue;
                 }
                 if (current == value && currentTera == tera) { testChanges.Add(Change(asset, measure.Key, ImportOutcome.NoChange, "The app already has this value.", excelText, currentText, currentText)); continue; }

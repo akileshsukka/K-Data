@@ -1,3 +1,4 @@
+using PresApp.Domain.Rules;
 using Microsoft.EntityFrameworkCore;
 using PresApp.Api.Auth;
 using PresApp.Api.Hosting;
@@ -98,7 +99,7 @@ public static class CatalogEndpoints
     /// <summary>Checks and copies a code; a code has one general meaning and at most one exception per unit.</summary>
     private static async Task FillAsync(LineCode c, SaveLineCodeRequest r, PresAppDbContext db, CancellationToken ct)
     {
-        if (!Enum.TryParse<LineCodeKind>(r.Kind, out var kind)) throw ApiProblem.Invalid("Unknown kind of code.");
+        if (!EnumText.TryParse<LineCodeKind>(r.Kind, out var kind)) throw ApiProblem.Invalid("Unknown kind of code.");
         var code = (r.Code ?? "").Trim().ToUpperInvariant();
         var description = (r.Description ?? "").Trim();
         // Insulation codes may hold a slash (S/FG).

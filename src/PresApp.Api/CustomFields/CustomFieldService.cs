@@ -42,8 +42,8 @@ public sealed partial class CustomFieldService(PresAppDbContext db)
 
     public async Task<CustomFieldDto> SaveAsync(int? id, SaveCustomFieldRequest r, CancellationToken ct)
     {
-        if (!Enum.TryParse<AssetType>(r.AssetType, out var type)) throw ApiProblem.Invalid("Choose the register (asset type).");
-        if (!Enum.TryParse<FieldDataType>(r.DataType, out var kind)) throw ApiProblem.Invalid("Choose the kind of field.");
+        if (!EnumText.TryParse<AssetType>(r.AssetType, out var type)) throw ApiProblem.Invalid("Choose the register (asset type).");
+        if (!EnumText.TryParse<FieldDataType>(r.DataType, out var kind)) throw ApiProblem.Invalid("Choose the kind of field.");
         var label = ValueNormalizer.CleanText(r.Label) ?? throw ApiProblem.Invalid("Enter the name of the field.");
         if (label.Length > 128) throw ApiProblem.Invalid("The name allows at most 128 characters.");
         var section = ValueNormalizer.CleanText(r.Section);
@@ -129,6 +129,7 @@ public sealed partial class CustomFieldService(PresAppDbContext db)
         var errors = new Dictionary<string, string[]>();
         foreach (var c in request.Changes ?? [])
         {
+            if (c?.Key is null) throw ApiProblem.Invalid("A change has no field.");
             if (!defs.TryGetValue(c.Key, out var def)) { errors[c.Key] = ["This field does not exist in this register."]; continue; }
             var row = asset.FieldValues.FirstOrDefault(v => v.FieldDefinitionId == def.Id);
             var current = row is null ? null : Format(def, row);
@@ -160,6 +161,7 @@ public sealed partial class CustomFieldService(PresAppDbContext db)
                 vText = text; break;
             case FieldDataType.Number:
                 if (!ValueNormalizer.TryParseDecimal(text, out var n)) return $"{def.Label} must be a number.";
+                if (Math.Abs(n) >= FieldDefinition.LargestNumber) return $"{def.Label} is too large: check the number.";
                 vNumber = n; break;
             case FieldDataType.Date:
                 if (!DateOnly.TryParseExact(text.Length > 10 ? text[..10] : text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d))

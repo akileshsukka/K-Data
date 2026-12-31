@@ -223,7 +223,7 @@ public sealed class DocumentService(PresAppDbContext db, DocumentStorage storage
     /// <summary>The links to make, checked. The signed ITR of an instrument becomes one link per step.</summary>
     private async Task<List<(Asset Asset, int? Gate, bool Itr)>> ValidateTargetsAsync(IReadOnlyList<LinkTarget>? links, ClaimsPrincipal user, CancellationToken ct)
     {
-        if (links is not { Count: > 0 }) throw ApiProblem.Invalid("Choose at least one gate or asset for the document.");
+        if (links is not { Count: > 0 } || links.Any(l => l is null)) throw ApiProblem.Invalid("Choose at least one gate or asset for the document.");
         if (links.Count > 200) throw ApiProblem.Invalid("A document can be linked to at most 200 gates at once.");
         var ids = links.Select(l => l.AssetId).Distinct().ToList();
         var assets = await AssetsOfAsync(ids, ct);

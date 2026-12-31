@@ -34,6 +34,9 @@ public class FieldDefinition
     public bool IsActive { get; set; } = true;
 
     public const int DefaultTextLength = 500;
+
+    /// <summary>A number field holds 12 digits before the decimal point.</summary>
+    public const decimal LargestNumber = 1_000_000_000_000;
 }
 
 /// <summary>Value of a dynamic field for one asset. Only the column matching the data type is used.</summary>

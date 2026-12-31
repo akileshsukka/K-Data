@@ -32,6 +32,7 @@ public sealed class ElectricalTestService(PresAppDbContext db, AssetQueries quer
         {
             if (ElectricalTestSpec.Find(key) is null) errors[key] = ["Unknown value of the electrical test."];
             else if (request.Values![key] is < 0) errors[key] = [$"{ElectricalTestSpec.Find(key)!.Label} cannot be negative."];
+            else if (request.Values![key] is > ElectricalTestSpec.Largest) errors[key] = [$"{ElectricalTestSpec.Find(key)!.Label} is too large: check the number."];
         }
         foreach (var key in request.Tera ?? [])
         {
