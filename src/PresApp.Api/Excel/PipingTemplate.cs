@@ -3,7 +3,8 @@ using ClosedXML.Excel;
 namespace PresApp.Api.Excel;
 
 /// <summary>
-/// The piping line list template, one for the whole project (Admin → Excel templates). K Data fills it on every export:
+/// The piping line list template: a shared one, and optionally one of its own for a unit (Admin → Excel templates).
+/// K Data fills it on every export:
 /// <list type="bullet">
 /// <item><b>Line list</b>: an Excel table with a "Tag No" column and one empty row. Columns are recognised by their
 /// header (see <see cref="Find"/>), in any order; other columns are left empty and never imported.</item>

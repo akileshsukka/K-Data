@@ -192,7 +192,7 @@ public static class ExcelEndpoints
 
         templates.MapGet("", (ExcelTemplateService s, CancellationToken ct) => s.ListAsync(ct));
 
-        // Piping line list template: one for the whole project.
+        // Piping line list template: the shared one, and the units with their own.
         templates.MapGet("/piping", (ExcelTemplateService s, CancellationToken ct) => s.PipingAsync(ct));
         templates.MapPut("/piping", async (IFormFile file, ClaimsPrincipal user, ExcelTemplateService s, CancellationToken ct) =>
         {
@@ -205,6 +205,22 @@ public static class ExcelEndpoints
             return Results.File(content, XlsxType, name);
         });
         templates.MapDelete("/piping", (ExcelTemplateService s, CancellationToken ct) => s.ResetPipingAsync(ct));
+        templates.MapGet("/piping/units", (ExcelTemplateService s, CancellationToken ct) => s.PipingUnitsAsync(ct));
+        templates.MapPut("/piping/units/{unitId:int}", async (int unitId, IFormFile file, ClaimsPrincipal user, ExcelTemplateService s, CancellationToken ct) =>
+        {
+            await using var stream = file.OpenReadStream();
+            return await s.UploadUnitPipingAsync(unitId, stream, file.FileName, user.Identity?.Name ?? "unknown", ct);
+        }).DisableAntiforgery();
+        templates.MapGet("/piping/units/{unitId:int}/file", async (int unitId, ExcelTemplateService s, CancellationToken ct) =>
+        {
+            var (name, content) = await s.DownloadUnitPipingAsync(unitId, ct);
+            return Results.File(content, XlsxType, name);
+        });
+        templates.MapDelete("/piping/units/{unitId:int}", async (int unitId, ExcelTemplateService s, CancellationToken ct) =>
+        {
+            await s.ResetUnitPipingAsync(unitId, ct);
+            return Results.NoContent();
+        });
 
         templates.MapPut("/{unitId:int}", async (int unitId, IFormFile file, ClaimsPrincipal user, ExcelTemplateService s, CancellationToken ct) =>
         {

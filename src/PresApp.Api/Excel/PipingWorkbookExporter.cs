@@ -43,7 +43,7 @@ public sealed class PipingWorkbookExporter(PresAppDbContext db, TimeProvider clo
         var options = await AssetEditor.LoadActiveOptionsAsync(db, ct);
         var notes = (await db.PipingNotes.AsNoTracking().Where(n => n.UnitId == unitId && n.IsActive).ToListAsync(ct))
             .ToDictionary(n => Piping.PipingNoteService.Key(n.NoteDate), n => n.Text);
-        var templateBytes = await TemplateAsync(db, ct);
+        var templateBytes = await TemplateAsync(db, unitId, ct);
 
         var now = clock.GetUtcNow().UtcDateTime;
         var local = TimeZoneInfo.ConvertTimeFromUtc(now, SiteClock.Dubai);
@@ -264,11 +264,17 @@ public sealed class PipingWorkbookExporter(PresAppDbContext db, TimeProvider clo
 
     // ------------------------------------------------------------------ template
 
-    /// <summary>The uploaded piping template, or the built-in default with the current Cleaning Required values.</summary>
-    public static async Task<byte[]> TemplateAsync(PresAppDbContext db, CancellationToken ct)
+    /// <summary>
+    /// The piping template of the unit, else the shared one, else the built-in default with the current Cleaning Required values.
+    /// <paramref name="unitId"/> null: the shared one.
+    /// </summary>
+    public static async Task<byte[]> TemplateAsync(PresAppDbContext db, int? unitId, CancellationToken ct)
     {
-        var uploaded = await db.WorkbookTemplates.AsNoTracking().Where(t => t.Key == WorkbookTemplate.PipingKey).Select(t => t.Content).FirstOrDefaultAsync(ct);
-        if (uploaded is not null) return uploaded;
+        foreach (var key in new[] { WorkbookTemplate.PipingKeyFor(unitId), WorkbookTemplate.PipingKey }.Distinct())
+        {
+            var uploaded = await db.WorkbookTemplates.AsNoTracking().Where(t => t.Key == key).Select(t => t.Content).FirstOrDefaultAsync(ct);
+            if (uploaded is not null) return uploaded;
+        }
         return PipingTemplate.BuildDefault(CustomOptions(await LoadFixedFieldsAsync(db, tracking: false, ct), PipingFieldKeys.CleaningRequired));
     }
 

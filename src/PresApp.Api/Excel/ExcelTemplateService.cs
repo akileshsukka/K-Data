@@ -15,6 +15,9 @@ namespace PresApp.Api.Excel;
 /// </summary>
 public sealed record PipingTemplateDto(bool IsDefault, string FileName, DateTime? UploadedAtUtc, string? UploadedBy, List<string> Notes);
 
+/// <summary>Piping template of one unit. <see cref="FileName"/> null: the unit uses the shared one.</summary>
+public sealed record UnitPipingTemplateDto(int UnitId, string UnitName, string? FileName, DateTime? UploadedAtUtc, string? UploadedBy, List<string> Notes);
+
 public sealed partial class ExcelTemplateService(PresAppDbContext db, TimeProvider clock)
 {
     public async Task<List<TemplateDto>> ListAsync(CancellationToken ct)
@@ -67,7 +70,7 @@ public sealed partial class ExcelTemplateService(PresAppDbContext db, TimeProvid
         return (await ListAsync(ct)).First(t => t.UnitId == unit.Id);
     }
 
-    // ------------------------------------------------------------------ piping line list template (one for the whole project)
+    // ------------------------------------------------------------------ piping line list template (shared, or of one unit)
 
     public async Task<PipingTemplateDto> PipingAsync(CancellationToken ct, List<string>? notes = null)
     {
@@ -77,7 +80,46 @@ public sealed partial class ExcelTemplateService(PresAppDbContext db, TimeProvid
     }
 
     /// <summary>Checks the template before it replaces the current one; the notes say what K Data will and will not fill.</summary>
-    public async Task<PipingTemplateDto> UploadPipingAsync(Stream file, string fileName, string user, CancellationToken ct)
+    public async Task<PipingTemplateDto> UploadPipingAsync(Stream file, string fileName, string user, CancellationToken ct) =>
+        await PipingAsync(ct, await SavePipingAsync(null, file, fileName, user, ct));
+
+    /// <summary>The piping template of every active unit; units without one use the shared template.</summary>
+    public async Task<List<UnitPipingTemplateDto>> PipingUnitsAsync(CancellationToken ct)
+    {
+        var units = await db.Units.AsNoTracking().Where(u => u.IsActive).OrderBy(u => u.Number).Select(u => new { u.Id, u.Name }).ToListAsync(ct);
+        var templates = await db.WorkbookTemplates.AsNoTracking()
+            .Select(t => new { t.Key, t.FileName, t.UploadedAtUtc, t.UploadedBy }).ToDictionaryAsync(t => t.Key, ct);
+        return units.Select(u =>
+        {
+            templates.TryGetValue(WorkbookTemplate.PipingKeyFor(u.Id), out var t);
+            return new UnitPipingTemplateDto(u.Id, u.Name, t?.FileName, t?.UploadedAtUtc, t?.UploadedBy, []);
+        }).ToList();
+    }
+
+    /// <summary>Gives a unit its own piping template (same checks as the shared one).</summary>
+    public async Task<UnitPipingTemplateDto> UploadUnitPipingAsync(int unitId, Stream file, string fileName, string user, CancellationToken ct)
+    {
+        if (!await db.Units.AnyAsync(u => u.Id == unitId && u.IsActive, ct)) throw ApiProblem.NotFound("Unit not found.");
+        var notes = await SavePipingAsync(unitId, file, fileName, user, ct);
+        return (await PipingUnitsAsync(ct)).First(t => t.UnitId == unitId) with { Notes = notes };
+    }
+
+    public async Task<(string FileName, byte[] Content)> DownloadUnitPipingAsync(int unitId, CancellationToken ct)
+    {
+        var key = WorkbookTemplate.PipingKeyFor(unitId);
+        var t = await db.WorkbookTemplates.AsNoTracking().Where(x => x.Key == key).Select(x => new { x.FileName, x.Content }).FirstOrDefaultAsync(ct)
+                ?? throw ApiProblem.NotFound("This unit has no piping template of its own.");
+        return (t.FileName, t.Content);
+    }
+
+    /// <summary>The unit goes back to the shared piping template.</summary>
+    public async Task ResetUnitPipingAsync(int unitId, CancellationToken ct)
+    {
+        var key = WorkbookTemplate.PipingKeyFor(unitId);
+        await db.WorkbookTemplates.Where(t => t.Key == key).ExecuteDeleteAsync(ct);
+    }
+
+    private async Task<List<string>> SavePipingAsync(int? unitId, Stream file, string fileName, string user, CancellationToken ct)
     {
         using var buffer = new MemoryStream();
         await file.CopyToAsync(buffer, ct);
@@ -87,21 +129,22 @@ public sealed partial class ExcelTemplateService(PresAppDbContext db, TimeProvid
         var customLabels = (await PipingWorkbookExporter.LoadCustomFieldsAsync(db, tracking: false, ct)).Select(d => d.Label).ToList();
         using (var wb = PipingWorkbookExporter.Open(bytes)) notes = PipingTemplate.Describe(wb, customLabels);
 
-        var template = await db.WorkbookTemplates.FirstOrDefaultAsync(t => t.Key == WorkbookTemplate.PipingKey, ct);
-        if (template is null) db.WorkbookTemplates.Add(template = new WorkbookTemplate { Key = WorkbookTemplate.PipingKey });
+        var key = WorkbookTemplate.PipingKeyFor(unitId);
+        var template = await db.WorkbookTemplates.FirstOrDefaultAsync(t => t.Key == key, ct);
+        if (template is null) db.WorkbookTemplates.Add(template = new WorkbookTemplate { Key = key });
         template.FileName = Path.GetFileName(fileName);
         template.Content = bytes;
         template.UploadedAtUtc = clock.GetUtcNow().UtcDateTime;
         template.UploadedBy = user;
         await db.SaveChangesAsync(ct);
-        return await PipingAsync(ct, notes);
+        return notes;
     }
 
-    /// <summary>The template in use: the uploaded one, or the built-in default to start a new one from.</summary>
+    /// <summary>The shared template in use: the uploaded one, or the built-in default to start a new one from.</summary>
     public async Task<(string FileName, byte[] Content)> DownloadPipingAsync(CancellationToken ct)
     {
         var info = await PipingAsync(ct);
-        return (info.FileName, await PipingWorkbookExporter.TemplateAsync(db, ct));
+        return (info.FileName, await PipingWorkbookExporter.TemplateAsync(db, null, ct));
     }
 
     /// <summary>Back to the built-in default.</summary>

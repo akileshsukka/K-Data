@@ -887,6 +887,16 @@ export interface PipingTemplateInfo {
   notes: string[];
 }
 
+/** Piping template of one unit; without a file name the unit uses the shared one. */
+export interface UnitPipingTemplateInfo {
+  unitId: number;
+  unitName: string;
+  fileName: string | null;
+  uploadedAtUtc: string | null;
+  uploadedBy: string | null;
+  notes: string[];
+}
+
 /** Printable form: gate G1–G8 (equipment and lines), gate E1–E8 (electrical motors), the instrumentation ITR (Form Y3, E1–E8) or the Shaft Rotation ITR (Form SR1). */
 export type GateFormKind = "Mechanical" | "Electrical" | "ShaftRotation" | "Instrumentation";
 

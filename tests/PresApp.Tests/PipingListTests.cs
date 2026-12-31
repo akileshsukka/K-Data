@@ -390,6 +390,61 @@ public sealed class PipingListTests : IClassFixture<TestApp>
 
         Assert.True((await (await admin.DeleteAsync("/api/excel-templates/piping")).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("isDefault").GetBoolean());
     }
+
+    [Fact]
+    public async Task A_unit_with_its_own_piping_template_uses_it_and_the_others_keep_the_shared_one()
+    {
+        var own = await UnitIdAsync("Unit 541");
+        var other = await UnitIdAsync("Unit 32");
+        await ApplyAsync(await PostAsync($"/api/units/{own}/excel/onboarding", EngineerList(
+            [1, "541-0301-HC-2\"-61055-N", null, "HC", "", null, "Completed", "Yes", "Yes", "Hydromilling", null])));
+
+        var bytes = await admin.GetByteArrayAsync("/api/excel-templates/piping/file");
+        using (var wb = new XLWorkbook(new MemoryStream(bytes)))
+        {
+            // The engineers' formulas: only the lines of EnerMech.
+            var summary = wb.Worksheet("Summary");
+            summary.Cell("D4").SetValue("Total lines [Enermech]");
+            summary.Cell("D6").FormulaA1 = "COUNTIFS(Table1[Process Code],$B6,Table1[Action By],\"Enermech\")";
+            using var ms = new MemoryStream(); wb.SaveAs(ms); bytes = ms.ToArray();
+        }
+        var url = $"/api/excel-templates/piping/units/{own}";
+        async Task<string> HeaderAsync(int unit)
+        {
+            using var wb = new XLWorkbook(new MemoryStream(await admin.GetByteArrayAsync($"/api/units/{unit}/excel/piping/export")));
+            return wb.Worksheet("Summary").Cell("D4").GetString();
+        }
+        async Task<string?> FileNameAsync(int unit) => (await admin.GetFromJsonAsync<JsonElement>("/api/excel-templates/piping/units")).EnumerateArray()
+            .Single(u => u.GetProperty("unitId").GetInt32() == unit).GetProperty("fileName").GetString();
+
+        Assert.Equal(HttpStatusCode.NotFound, (await admin.GetAsync($"{url}/file")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await admin.PutAsync(url, File(bytes, "Piping U541.xlsx"))).StatusCode);
+        try
+        {
+            Assert.Equal("Piping U541.xlsx", await FileNameAsync(own));
+            Assert.Null(await FileNameAsync(other));
+            Assert.True((await admin.GetFromJsonAsync<JsonElement>("/api/excel-templates/piping")).GetProperty("isDefault").GetBoolean());   // the shared one is untouched
+            Assert.Equal("Total lines [Enermech]", await HeaderAsync(own));
+            Assert.Equal("Total lines", await HeaderAsync(other));
+
+            var export = await admin.GetByteArrayAsync($"/api/units/{own}/excel/piping/export");
+            using (var wb = new XLWorkbook(new MemoryStream(export)))
+                Assert.Contains("\"Enermech\"", wb.Worksheet("Summary").Cell("D6").FormulaA1);
+            Assert.Equal("Previewed", (await PostAsync($"/api/units/{own}/excel/import", export)).GetProperty("run").GetProperty("status").GetString());
+
+            // Refused files change nothing.
+            Assert.False((await admin.PutAsync(url, File([1, 2, 3], "bad.xlsx"))).IsSuccessStatusCode);
+            Assert.Equal("Piping U541.xlsx", await FileNameAsync(own));
+            Assert.Equal(HttpStatusCode.NotFound, (await admin.PutAsync("/api/excel-templates/piping/units/9999", File(bytes, "x.xlsx"))).StatusCode);
+        }
+        finally
+        {
+            Assert.Equal(HttpStatusCode.NoContent, (await admin.DeleteAsync(url)).StatusCode);
+        }
+        Assert.Null(await FileNameAsync(own));
+        Assert.Equal("Total lines", await HeaderAsync(own));
+    }
+
     [Fact]
     public async Task Line_custom_fields_go_in_the_template_by_their_name_and_nitrogen_blanket_comes_from_G4()
     {
