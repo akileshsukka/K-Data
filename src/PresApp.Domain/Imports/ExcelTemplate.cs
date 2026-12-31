@@ -25,11 +25,16 @@ public class ImportFile
 }
 
 /// <summary>
-/// A template shared by every unit (key "Piping" = the piping line list). Without one, the app uses its built-in default.
+/// Template of the piping line list: the shared one (key "Piping") or the one of a single unit (key "Piping:{unit id}"),
+/// which replaces the shared one for that unit. Without any, the app uses its built-in default.
 /// </summary>
 public class WorkbookTemplate
 {
     public const string PipingKey = "Piping";
+
+    /// <summary>Key of the piping template of one unit; the shared one when no unit is given.</summary>
+    public static string PipingKeyFor(int? unitId) =>
+        unitId is { } id ? $"{PipingKey}:{id.ToString(System.Globalization.CultureInfo.InvariantCulture)}" : PipingKey;
 
     public string Key { get; set; } = "";
     public string FileName { get; set; } = "";

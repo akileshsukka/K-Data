@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, download, upload } from "../../api/client";
-import type { ExcelTemplateInfo, PipingTemplateInfo } from "../../api/types";
+import type { ExcelTemplateInfo, PipingTemplateInfo, UnitPipingTemplateInfo } from "../../api/types";
 import { Button } from "../../components/Button";
 import { Field, TextInput } from "../../components/Field";
 import { PageHeader } from "../../components/PageHeader";
@@ -103,7 +103,7 @@ function TemplateRow({ t }: { t: ExcelTemplateInfo }) {
 }
 
 /**
- * The piping line list template, one for the whole project. Without an upload the built-in default is used;
+ * The piping line list template shared by the units, and the units with their own. Without an upload the built-in default is used;
  * download it, change formats or Summary formulas, and upload it back.
  */
 function PipingTemplateSection() {
@@ -126,9 +126,9 @@ function PipingTemplateSection() {
 
   return (
     <section className="mt-6 rounded-lg border border-line bg-panel p-5">
-      <h2 className="text-xl font-semibold">Piping line list (all units)</h2>
+      <h2 className="text-xl font-semibold">Piping line list</h2>
       <p className="mt-1 max-w-3xl text-muted">
-        One template for every unit. Columns are recognised by their header (Tag No, P&ID Number, Current Activity, EM Walkdown Status, Action By, Bulk liquid drained,
+        One template shared by the units; a unit with special formulas can have its own (below). Columns are recognised by their header (Tag No, P&ID Number, Current Activity, EM Walkdown Status, Action By, Bulk liquid drained,
         Inspection Done ?, Cleaning Required ?, Cleaned?, Preservation Remarks…) and the table keeps one empty row. In the Summary, the row with <code>{"{CODE}"}</code> in column B is
         copied for each service code with its formulas; <code>{"{NOTES}"}</code> is where the notes go; <code>{"{UNIT}"}</code> and <code>{"{DATE}"}</code> are
         replaced. Files already downloaded keep importing with their own layout.
@@ -153,6 +153,75 @@ function PipingTemplateSection() {
           {notes.map((n) => <li key={n}>{n}</li>)}
         </ul>
       )}
+      <UnitPipingTemplates />
     </section>
+  );
+}
+
+/** The units with a piping template of their own; the others use the shared one. */
+function UnitPipingTemplates() {
+  const units = useQuery({ queryKey: ["piping-template-units"], queryFn: ({ signal }) => api<UnitPipingTemplateInfo[]>("/api/excel-templates/piping/units", { signal }) });
+  if (!units.data) return null;
+  return (
+    <div className="mt-6 overflow-x-auto">
+      <h3 className="font-semibold text-ink">Template by unit</h3>
+      <table className="mt-2 w-full min-w-[40rem] text-left">
+        <thead className="text-sm text-muted">
+          <tr>{["Unit", "Piping template", ""].map((h) => <th key={h} className="border-b border-line py-2 pr-4 font-semibold">{h}</th>)}</tr>
+        </thead>
+        <tbody>
+          {units.data.map((t) => <UnitPipingRow key={t.unitId} t={t} />)}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function UnitPipingRow({ t }: { t: UnitPipingTemplateInfo }) {
+  const input = useRef<HTMLInputElement>(null);
+  const toast = useToast();
+  const queryClient = useQueryClient();
+  const [notes, setNotes] = useState<string[]>([]);
+  const url = `/api/excel-templates/piping/units/${t.unitId}`;
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ["piping-template-units"] });
+  const send = useMutation({
+    mutationFn: (file: File) => upload<UnitPipingTemplateInfo>(url, file, "PUT"),
+    onSuccess: (d) => { refresh(); setNotes(d.notes); toast(`Piping template of ${d.unitName} saved`); },
+    onError: (e) => toast(e.message, "error"),
+  });
+  const reset = useMutation({
+    mutationFn: () => api<void>(url, { method: "DELETE" }),
+    onSuccess: () => { refresh(); setNotes([]); toast(`${t.unitName} uses the shared template`); },
+    onError: (e) => toast(e.message, "error"),
+  });
+
+  return (
+    <tr className="border-b border-line last:border-0">
+      <td className="py-3 pr-4 align-top font-semibold text-ink">{t.unitName}</td>
+      <td className="py-3 pr-4">
+        {t.fileName ? (
+          <>
+            <button type="button" className="font-semibold text-violet hover:underline" onClick={() => download(`${url}/file`).catch((e) => toast(e.message, "error"))}>{t.fileName}</button>
+            <span className="block text-sm text-muted">{formatDateTime(t.uploadedAtUtc)} by {t.uploadedBy}</span>
+          </>
+        ) : (
+          <span className="text-muted">Shared template</span>
+        )}
+        {notes.length > 0 && (
+          <ul className="mt-1 list-disc space-y-1 pl-5 text-sm text-ongoing">
+            {notes.map((n) => <li key={n}>{n}</li>)}
+          </ul>
+        )}
+      </td>
+      <td className="py-3 text-right align-top">
+        <div className="flex justify-end gap-2">
+          {t.fileName && (
+            <Button variant="secondary" busy={reset.isPending} onClick={() => window.confirm(`Remove the piping template of ${t.unitName} and use the shared one?`) && reset.mutate()}>Use shared</Button>
+          )}
+          <Button variant="secondary" busy={send.isPending} onClick={() => input.current?.click()}>{t.fileName ? "Replace" : "Upload"}</Button>
+          <input ref={input} type="file" accept=".xlsx" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) send.mutate(f); e.target.value = ""; }} />
+        </div>
+      </td>
+    </tr>
   );
 }
